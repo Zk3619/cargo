@@ -1568,6 +1568,27 @@ fn registry_name(gctx: &GlobalContext, sid: &SourceId) -> CargoResult<Option<Str
     Ok(name)
 }
 
+/// The directory holding every project's build-dir and the shared dependency
+/// build-dir: `{cargo-cache-home}/targets/` unless `build.gc.home` or
+/// `CARGO_SHARED_HOME` moves it (a system drive without room for the shared
+/// build-dirs). A configured relative path resolves against the working
+/// directory.
+pub fn shared_targets_dir(gctx: &GlobalContext) -> PathBuf {
+    let configured = gctx
+        .build_config()
+        .ok()
+        .and_then(|c| c.gc.as_ref()?.home.clone())
+        .or_else(|| {
+            gctx.get_env_os("CARGO_SHARED_HOME")
+                .filter(|dir| !dir.is_empty())
+                .map(|dir| dir.to_string_lossy().into_owned())
+        });
+    match configured {
+        Some(dir) => gctx.cwd().join(dir),
+        None => gctx.cargo_home().as_path_unlocked().join("targets"),
+    }
+}
+
 /// A directory name identifying a workspace for `{workspace-name}`, shared by
 /// every checkout of the same project so they can share a build-dir:
 /// `<name>-<hash>`.
@@ -1580,7 +1601,7 @@ fn registry_name(gctx: &GlobalContext, sid: &SourceId) -> CargoResult<Option<Str
 /// remote, from the repository's main `.git` directory, which every
 /// `git worktree` points back to wherever it is created; outside git, from
 /// the workspace's path.
-fn workspace_name(workspace_manifest_path: &Path) -> String {
+pub fn workspace_name(workspace_manifest_path: &Path) -> String {
     let root = workspace_manifest_path.parent().unwrap_or(Path::new("."));
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
     let git_dir = git_common_dir(&root);

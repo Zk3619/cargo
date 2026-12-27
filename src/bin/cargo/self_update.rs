@@ -25,8 +25,8 @@ use anyhow::{Context as _, bail};
 use cargo::GlobalContext;
 use cargo::util::CargoResult;
 
-const REPO: &str = "https://github.com/huacnlee/cargo";
-const SITE: &str = "https://huacnlee.github.io/cargo";
+const REPO: &str = "https://github.com/Zk3619/cargo";
+const SITE: &str = "https://zk3619.github.io/cargo";
 /// Set on the detached child: run the update instead of a command.
 const CHILD_ENV: &str = "__CARGO_FORK_SELF_UPDATE";
 const STAMP_FILE: &str = ".fork-update";
@@ -56,7 +56,7 @@ pub fn run_now(gctx: &GlobalContext) -> CargoResult<()> {
          (Windows: `irm {SITE}/install.ps1 | iex`)"
     );
     if RELEASE.is_none() {
-        bail!("this cargo is not a release build of huacnlee/cargo; {reinstall}");
+        bail!("this cargo is not a release build of Zk3619/cargo; {reinstall}");
     }
     let home = gctx.cargo_home().as_path_unlocked().to_path_buf();
     let exe = env::current_exe().context("finding this cargo's path")?;
@@ -72,7 +72,7 @@ pub fn run_now(gctx: &GlobalContext) -> CargoResult<()> {
         );
     }
     gctx.shell()
-        .status("Checking", "the latest release of huacnlee/cargo")?;
+        .status("Checking", "the latest release of Zk3619/cargo")?;
     let outcome = match update(&home) {
         Ok(outcome) => outcome,
         Err(e) => {
@@ -86,10 +86,10 @@ pub fn run_now(gctx: &GlobalContext) -> CargoResult<()> {
     match outcome {
         Outcome::UpToDate(current) => gctx
             .shell()
-            .note(format!("huacnlee/cargo {current} is the latest release")),
+            .note(format!("Zk3619/cargo {current} is the latest release")),
         Outcome::Updated { from, to } => gctx
             .shell()
-            .status("Updated", format!("huacnlee/cargo {from} -> {to}")),
+            .status("Updated", format!("Zk3619/cargo {from} -> {to}")),
     }
 }
 
@@ -272,7 +272,7 @@ fn latest_release() -> CargoResult<String> {
     easy.url(&format!("{REPO}/releases/latest"))?;
     easy.follow_location(true)?;
     easy.nobody(true)?;
-    easy.useragent("huacnlee-cargo-updater")?;
+    easy.useragent("zk3619-cargo-updater")?;
     easy.timeout(Duration::from_secs(30))?;
     easy.perform()?;
     let url = easy
@@ -293,7 +293,7 @@ fn download(url: &str) -> CargoResult<Vec<u8>> {
     easy.url(url)?;
     easy.follow_location(true)?;
     easy.fail_on_error(true)?;
-    easy.useragent("huacnlee-cargo-updater")?;
+    easy.useragent("zk3619-cargo-updater")?;
     easy.timeout(Duration::from_secs(600))?;
     {
         let mut transfer = easy.transfer();

@@ -541,14 +541,10 @@ impl<'gctx> Workspace<'gctx> {
         } else {
             // Checkouts of the same project (e.g. many `git worktree`s) share
             // one build-dir so that dependencies are built once.
-            let default = ConfigRootRelativePathTemplate::new(
-                "{cargo-cache-home}/targets/{workspace-name}"
-                    .to_owned()
-                    .into(),
-            );
-            self.gctx()
-                .custom_build_dir(&default, self.root_manifest())
-                .expect("template is correct")
+            Filesystem::new(
+                context::shared_targets_dir(self.gctx())
+                    .join(context::workspace_name(self.root_manifest())),
+            )
         }
     }
 
@@ -557,7 +553,10 @@ impl<'gctx> Workspace<'gctx> {
     /// Their metadata hash never depends on the workspace, so projects with
     /// the same dependency, features and profile reuse one build.
     ///
-    /// `CARGO_SHARED_DEPS=0` keeps them in the project's build-dir.
+    /// `CARGO_SHARED_DEPS=0` keeps them in the project's build-dir, and
+    /// `build.gc.home` (`CARGO_SHARED_HOME`) moves them off `CARGO_HOME`
+    /// (for a full disk on the system drive). Everything else still lives in
+    /// `{cargo-cache-home}/targets/`.
     pub fn shared_deps_dir(&self) -> Option<PathBuf> {
         if self.build_dir.is_some()
             || self.target_dir.is_some()
@@ -568,10 +567,7 @@ impl<'gctx> Workspace<'gctx> {
             return None;
         }
         Some(
-            self.gctx
-                .cargo_home()
-                .as_path_unlocked()
-                .join("targets")
+            context::shared_targets_dir(self.gctx)
                 .join("shared-deps"),
         )
     }

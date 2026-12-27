@@ -1102,7 +1102,7 @@ fn self_update_needs_a_release_build() {
     fork_cargo(&p, "self-update")
         .with_status(101)
         .with_stderr_data(str![[r#"
-[ERROR] this cargo is not a release build of huacnlee/cargo; install a release with `curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh` (Windows: `irm https://huacnlee.github.io/cargo/install.ps1 | iex`)
+[ERROR] this cargo is not a release build of Zk3619/cargo; install a release with `curl -fsSL https://zk3619.github.io/cargo/install.sh | sh` (Windows: `irm https://zk3619.github.io/cargo/install.ps1 | iex`)
 
 "#]])
         .run();
@@ -2291,4 +2291,41 @@ fn overridden_build_scripts_stay_fresh() {
             .with_stderr_does_not_contain("[DIRTY] [..]")
             .run();
     }
+}
+
+#[cargo_test]
+fn shared_home_moves_both_build_dirs() {
+    let p = project().file("src/lib.rs", "").build();
+    let elsewhere = paths::root().join("elsewhere");
+
+    fork_cargo(&p, "build")
+        .env("CARGO_SHARED_HOME", &elsewhere)
+        .run();
+    assert!(elsewhere.join("shared-deps").is_dir());
+    let project = fs::read_dir(&elsewhere)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.file_name().unwrap().to_str().unwrap().starts_with("foo-"))
+        .unwrap();
+    assert!(project.is_dir());
+    // Nothing this build wrote is left in the default cargo home.
+    let targets = paths::cargo_home().join("targets");
+    if targets.exists() {
+        assert!(!targets.join("shared-deps").exists(), "{}", targets.display());
+    }
+}
+
+#[cargo_test]
+fn shared_home_from_config() {
+    let p = project()
+        .file("src/lib.rs", "")
+        .file(
+            ".cargo/config.toml",
+            "[build.gc]\nhome = 'from-config'\n",
+        )
+        .build();
+
+    fork_cargo(&p, "build").run();
+    assert!(p.root().join("from-config/shared-deps").is_dir());
+    assert!(!paths::cargo_home().join("targets").exists());
 }

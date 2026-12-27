@@ -668,6 +668,11 @@ pub struct CargoBuildConfig {
 #[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub struct BuildDirGcConfig {
+    /// Directory holding every project's build-dir and the shared dependency
+    /// build-dir, in place of `{cargo-cache-home}/targets/`. Relative paths
+    /// resolve against the working directory; `CARGO_SHARED_HOME` overrides
+    /// it.
+    pub home: Option<String>,
     pub enabled: Option<bool>,
     /// Build units not used for longer than this are removed.
     pub max_unused: Option<String>,

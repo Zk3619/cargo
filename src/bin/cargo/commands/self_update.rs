@@ -2,7 +2,7 @@ use crate::command_prelude::*;
 
 pub fn cli() -> Command {
     subcommand("self-update")
-        .about("Update huacnlee/cargo to its latest release")
+        .about("Update Zk3619/cargo to its latest release")
         .arg_silent_suggestion()
         .after_help(
             "Installs the latest release over the installed cargo, as the daily \
