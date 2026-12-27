@@ -566,10 +566,7 @@ impl<'gctx> Workspace<'gctx> {
         {
             return None;
         }
-        Some(
-            context::shared_targets_dir(self.gctx)
-                .join("shared-deps"),
-        )
+        Some(context::shared_targets_dir(self.gctx).join("shared-deps"))
     }
 
     /// The canonical workspace root, if the build-dir lives outside of it and

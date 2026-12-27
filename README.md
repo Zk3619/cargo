@@ -1,83 +1,65 @@
-# Zk3619/cargo
+# Zk3619/cargo — a Cargo fork for fast, self-cleaning, cross-platform builds
+
+<div align="center">
 
 **Stop deleting `target`.**
 
-A drop-in Cargo fork for machines full of git worktrees and AI agents. They
-share one build directory that stays under a size limit on its own, so you
-never clean it and never rebuild from scratch. Install it and you are done:
-there is nothing to configure.
+A drop-in Cargo fork that shares one build directory across every git worktree,
+every clone and every project on your machine, keeps it under a size limit on
+its own, and never makes you sit through a full rebuild.
 
-This repository is a fork of [huacnlee/cargo](https://github.com/huacnlee/cargo)
-(itself a fork of [rust-lang/cargo](https://github.com/rust-lang/cargo)). It adds:
+[Install](#install) · [What changes](#what-changes) · [Configuration](#configuration) ·
+[Scripts & CI](#scripts-and-ci) · [Benchmarks](#benchmarks) · [中文文档](README.zh.md)
 
-- **A build directory you can move** — `[build.gc] home` in `config.toml` and
-  the `CARGO_SHARED_HOME` environment variable move the per-project build-dirs
-  and the shared dependency dir off the system drive (which is where
-  `~/.cargo/targets` lives by default). Unset, behaviour is unchanged.
-- **Cross-platform scripts** — one-command install/uninstall, local packaging,
-  and GitHub release, for Windows / macOS / Linux (`scripts/`).
-- **Chinese docs** — [README.zh.md](README.zh.md).
+</div>
 
-The upstream documentation is below.
+---
+
+## Why this fork exists
+
+Git worktrees, `cargo run` loops and a dozen AI agents on one machine all want
+the same thing: *another* `target` folder. Stock Cargo copies every dependency
+into each one, so five worktrees of one project mean five full builds and five
+times the RAM-crashing disk usage. Cleaning `target` fixes the disk but throws
+away the work, and the next build starts from zero.
+
+This fork removes the choice. Your crates build in **one shared directory per
+project** (keyed by the repository's remote, so every worktree and clone lands
+there), registry and git dependencies build **once for the whole machine**,
+and a battery of defaults keeps the directory from ever outgrowing its budget
+on its own. You install it and you are done: no configuration, no `cargo clean`.
+
+It is a fork of [**huacnlee/cargo**](https://github.com/huacnlee/cargo), itself
+a fork of [**rust-lang/cargo**](https://github.com/rust-lang/cargo), with the
+additions below. All upstream behaviour and flags keep working; the changes
+are defaults you can turn off.
+
+## What this fork adds on top of huacnlee/cargo
+
+| Area | Additions in this fork |
+|---|---|
+| **Location** | `[build.gc] home` in `config.toml` and `CARGO_SHARED_HOME` move the per-project and shared dependency build directories off a full system drive. Default stays `~/.cargo/targets`. |
+| **GC defaults** | `max-unused` lowered from 1 day to **12 hours**; the window and `keep-incremental` are configurable; incremental caches are kept per crate only while it is actively edited. |
+| **Commands** | `cargo clean --shared` empties the machine-wide dependency build dir in one shot; `cargo doctor` prints where artifacts live, how much space they use, what the GC will do, and warns about a nearly full disk or a relative `build.gc.home`. |
+| **Cross-platform** | Installers and docs cover Windows / macOS / Linux, not Windows alone. Both languages documented: this README and [README.zh.md](README.zh.md). |
+| **Upstream tracking** | A scheduled merge job keeps rust-lang/cargo and huacnlee/cargo changes flowing into this branch without dropping the fork's own commits (see [Scripts & CI](#scripts-and-ci)). |
+| **Repository identity** | Version output, self-update and CI point at `Zk3619/cargo`; the fork's binary build is what the installers ship. |
 
 ## Platform support
 
-| Platform | Install | Guard (keeps rustup from replacing it) | Package |
-|---|---|---|---|
-| macOS | `install.sh` / `scripts/install.sh` | launchd agent | `scripts/package.sh` |
-| Linux | `install.sh` / `scripts/install.sh` | systemd user unit | `scripts/package.sh` |
-| Windows | `install.ps1` / `scripts/install.ps1` | none — rerun after `rustup self update` | `scripts/package.ps1` |
+| Platform | Install one-liner | Guard against `rustup self update` replacing it |
+|---|---|---|
+| macOS | `curl -fsSL https://zk3619.github.io/cargo/install.sh \| sh` | launchd agent |
+| Linux | `curl -fsSL https://zk3619.github.io/cargo/install.sh \| sh` | systemd user unit |
+| Windows | `irm https://zk3619.github.io/cargo/install.ps1 \| iex` | none — rerun the installer after `rustup self update` |
 
-The installers replace `$CARGO_HOME/bin/cargo` with this fork and keep the old
-one as `cargo.rustup`; `--uninstall` / `-Uninstall` restores it. They also turn
-off rustup's automatic self-update (which would put the proxy back), and add
-the Cranelift component to a nightly toolchain if one is installed.
-
-The installers do not edit your Cargo config. To move the shared build-dirs
-off a full system drive, add to `~/.cargo/config.toml`:
-
-```toml
-[build.gc]
-home = "D:/rust-build/targets"   # any directory with room; relative paths resolve
-                                 # against the working directory
-```
-
-or set `CARGO_SHARED_HOME` for one command. Without either, the dirs stay at
-`~/.cargo/targets` as upstream.
-
-## Scripts
-
-| Script | What it does |
-|---|---|
-| `scripts/install.sh` · `scripts/install.ps1` | install from a release, or `--local PATH` for a locally built binary; `--uninstall` restores the rustup proxy |
-| `scripts/package.sh` · `scripts/package.ps1` | build this platform's release binary and produce `dist/cargo-<version>-<target>.tar.gz` (`.zip` on Windows) + `dist/SHA256SUMS` |
-| `scripts/release.sh` · `scripts/release.ps1` | tag and push `v<version>`, letting the Release workflow build all platforms and publish the GitHub release (or `--local` to upload local `dist/` assets) |
-
-The top-level `install.sh` / `install.ps1` are the published one-liners and work
-on the same platforms as before; `scripts/` are the same logic with local-build
-support (`--local` / `-Local`), a `--no-rustup` switch, and packaging/release
-helpers.
-
-See [docs/OPTIMIZATION-NOTES.zh.md](docs/OPTIMIZATION-NOTES.zh.md) for the
-remaining optimization analysis.
-
-## 中文文档
-
-[README.zh.md](README.zh.md) — 本项目（含 `build.gc.home` 和跨平台脚本）的完整中文说明。
-
-https://zk3619.github.io/cargo/
-
-![Disktree treemap of a home directory: ~/.cargo/targets is 41.7 GB of 99.5 GB, with 711.9 GB of the disk free.](website/public/disktree.webp)
-
-Five days straight on my Linux and macOS computers, with no `target` cleaned and
-no full disk. All Rust build output on this machine is 41.7 GB.
-
-Why and how I built it: [the background](https://zk3619.github.io/cargo/why/) and
-[my posts on X](https://zk3619.github.io/cargo/why/#posts).
-
-**If this helps you, please [sponsor me](https://github.com/sponsors/huacnlee).**
+Local build and release: `scripts/install.sh` / `scripts/install.ps1`
+(`--local PATH` / `-Local PATH`). All installers keep the old binary as
+`cargo.rustup`; `--uninstall` / `-Uninstall` restores it.
 
 ## Install
+
+macOS / Linux:
 
 ```sh
 curl -fsSL https://zk3619.github.io/cargo/install.sh | sh
@@ -90,38 +72,16 @@ irm https://zk3619.github.io/cargo/install.ps1 | iex
 ```
 
 This replaces `~/.cargo/bin/cargo` and keeps the rustup proxy as
-`cargo.rustup`.
-`cargo +nightly` and `rust-toolchain.toml` keep working. If you have a nightly
-toolchain, the installer adds its Cranelift component.
+`cargo.rustup`, so `cargo +nightly` and `rust-toolchain.toml` keep working. If
+you have a nightly toolchain, the installer adds its Cranelift component.
 
-`rustup self update`, which `rustup update` runs by default, puts the rustup
-proxy back, and every build after it would quietly use the stock Cargo and
-fill each `./target` again. So the installer turns off rustup's automatic
-self-update (`rustup self update` still works), and on macOS and Linux
-installs a guard, a launchd agent or a systemd user unit, that puts this cargo
-back as soon as anything replaces it (logged in
+`rustup self update` (which `rustup update` runs by default) would put the
+rustup proxy back and quietly rebuild every `./target` again. The installer
+turns off rustup's automatic self-update (`rustup self update` still works),
+and on macOS and Linux installs a guard — a launchd agent or a systemd user
+unit — that restores this cargo as soon as anything replaces it (log:
 `~/.cargo/bin/.cargo-fork/guard.log`). `--no-guard` skips it; on Windows,
 rerun the installer after `rustup self update`.
-
-To uninstall and put the rustup proxy back:
-
-```sh
-curl -fsSL https://zk3619.github.io/cargo/install.sh | sh -s -- --uninstall
-```
-
-Windows (PowerShell):
-
-```powershell
-& ([scriptblock]::Create((irm https://zk3619.github.io/cargo/install.ps1))) -Uninstall
-```
-
-It keeps itself up to date: at most once a day, after a command, cargo checks
-the latest release in the background and installs it the same way (checksum
-verified, renamed into place, so running builds are not disturbed). Nothing
-is printed; the last result is in `~/.cargo/.fork-update.log`. Set
-`CARGO_FORK_AUTO_UPDATE=0` to turn it off; it is also off in CI (`CI` set).
-`cargo self-update` updates right away and prints the result, also where
-the background check is off.
 
 Check which cargo is active:
 
@@ -130,12 +90,144 @@ $ cargo -V
 cargo 1.102.0 (ae70de82f 2026-12-27) (Zk3619/cargo, https://zk3619.github.io/cargo/)
 ```
 
-## Results
+The fork keeps itself up to date: at most once a day, after a command, cargo
+checks the latest release in the background and installs it (checksum
+verified, renamed into place, so running builds are not disturbed). The last
+result is in `~/.cargo/.fork-update.log`; `CARGO_FORK_AUTO_UPDATE=0` turns it
+off (it is also off when `CI` is set). `cargo self-update` updates immediately
+and prints the result.
+
+To uninstall and restore the rustup proxy:
+
+```sh
+curl -fsSL https://zk3619.github.io/cargo/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://zk3619.github.io/cargo/install.ps1))) -Uninstall
+```
+
+## What changes
+
+- **One build directory per project.** Your crates build in
+  `~/.cargo/targets/<name>-<hash>/`; the hash comes from the repository's
+  `origin` remote (or, without one, its main `.git` directory), so every
+  worktree and every clone of the same repository lands there wherever it is
+  created. Binaries still appear in `./target`.
+- **Fixed directories.** `./target` and `~/.cargo/targets` cannot be moved:
+  `--target-dir`, `CARGO_TARGET_DIR`, `build.target-dir` and `build.build-dir`
+  are ignored with a warning, so no flag, env var or tool can scatter build
+  output elsewhere. (This fork adds `build.gc.home` / `CARGO_SHARED_HOME` as the
+  supported way to relocate the shared roots.)
+- **Dependencies are shared by every project.** Registry and git dependencies
+  build once in `~/.cargo/targets/shared-deps/` and are reused by any project
+  that needs the same version, features and profile — the way Go's build cache
+  works. Projects that build them differently (another linker or `RUSTFLAGS`,
+  other values of the variables a build script watches) keep a copy each
+  instead of rebuilding each other's. `cargo check`, clippy, rust-analyzer and
+  `cargo doc` reuse the same builds instead of checking each dependency again:
+  after a build, a check only looks at your own crates.
+- **Your own crates are shared by worktrees too.** A workspace crate is keyed
+  by the content of its files instead of the checkout it is in, so a new
+  worktree of the same commit reuses every crate another worktree built, and
+  switching back to a branch reuses what it built before. Editing a test or a
+  binary rebuilds only that target. A build script's run is shared too, by the
+  content of what its `rerun-if-changed` and `rerun-if-env-changed` name.
+  Worktrees also share rustc's incremental caches, so the first edit in a new
+  worktree is incremental too. For this rustc records `.` as the compile
+  directory (`-Zremap-cwd-prefix=.`; on stable through `RUSTC_BOOTSTRAP=1`
+  with no `#![feature]` allowed), so start a debugger from the workspace root.
+- **It cleans itself.** After a build, at most once an hour, units unused for
+  **12 hours** are removed, then the least recently used ones until the
+  directory fits twice its largest build of the last 12 hours. Shared
+  dependencies are kept for 7 days and fit 50 GiB. Other projects are collected
+  in the same pass: one not built for 12 hours loses its incremental caches
+  (often most of its size, and only the next edit is slower); one not built for
+  7 days is removed whole; all projects together fit 50 GiB, the least recently
+  built going first, except those built in the last 6 hours. When the disk has
+  less than 5% free (at most 20 GiB), the least recently built projects go
+  whatever their age. Nothing a running build has locked is removed.
+- **Incremental caches are trimmed by activity.** Per crate, you keep up to
+  **2** incremental directories while the crate has been edited in the last
+  6 hours (so editing back and forth stays fast), and only the newest otherwise.
+  Configurable with `build.gc.keep-incremental`.
+- **New commands.**
+  - `cargo clean --shared` (or `--dry-run`) empties
+    `~/.cargo/targets/shared-deps` — the machine-wide dependency cache — in one
+    command, without touching your projects.
+  - `cargo doctor` prints the active build dir, the shared dirs and their sizes,
+    the GC settings in effect, and warns about a nearly full disk or a relative
+    `build.gc.home`.
+- **No duplicate object files on macOS.** Debuggers and backtraces read the
+  objects inside each rlib, so the loose copies rustc leaves beside it are
+  removed.
+- **Worktrees build at the same time.** Fine-grained locking is on. When two
+  builds need the same dependency at once, one compiles it and the other reuses
+  the result, showing `Blocking` while it waits.
+- **Less debug info in dev builds.** Line tables for workspace members, none for
+  dependencies. A `debug` setting in your profile still wins.
+- **Metadata stored once on nightly.** An rlib no longer carries its own copy of
+  the `.rmeta` (`-Zembed-metadata=no`), about 30% off the shared dependencies.
+- **Cranelift on nightly.** `cargo build` compiles local crates with Cranelift
+  and runs the front end on up to 8 threads (`-Zthreads`). Tests and release
+  builds keep LLVM.
+
+## Configuration
+
+Every behaviour above is a default. To change one:
+
+```toml
+# ~/.cargo/config.toml
+[build.gc]
+enabled = true
+home = "D:/rust-build/targets"   # move the shared roots; relative paths resolve
+                                 # against the working directory
+max-unused = "12 hours"          # unused build units
+max-size = "auto"                # or "15 GiB", "none"; twice the largest build
+frequency = "1 hour"             # or "always", "never"
+keep-incremental = 2             # incremental dirs per crate edited in the last 6h
+shared-max-unused = "7 days"     # shared dependencies and idle projects
+shared-max-size = "50 GiB"       # shared dependency cache; or "none"
+projects-max-size = "50 GiB"     # all other projects together; or "none"
+```
+
+Environment switches:
+
+| Variable | Effect |
+|---|---|
+| `CARGO_SHARED_HOME` | Alternative to `build.gc.home`; overrides it for one command |
+| `CARGO_SHARED_DEPS=0` | Keep dependencies in the project's build directory |
+| `CARGO_CHECK_SHARED_DEPS=0` | Only check dependencies inside `cargo check` |
+| `CARGO_SHARE_WORKSPACE_UNITS=0` | Build your crates per worktree instead of shared |
+| `CARGO_DEV_CRANELIFT=0` | Keep LLVM on nightly |
+| `CARGO_RUSTC_THREADS=1` | Single-threaded front end |
+
+## Scripts and CI
+
+| Script | What it does |
+|---|---|
+| `install.sh` / `install.ps1` | Published one-liners: download a release, replace `cargo`, keep `cargo.rustup`, install the guard, `--uninstall` to restore |
+| `scripts/install.sh` / `scripts/install.ps1` | Same logic plus `--local PATH` / `-Local PATH` to install a locally built binary, `--no-rustup` to skip rustup changes, `--no-guard` |
+| `.github/workflows/main.yml` | Upstream Cargo CI (build, tests, rustfmt, clippy) |
+| `.github/workflows/release.yml` | Builds binaries for all platforms on a `v*` tag and publishes the GitHub release |
+| `.github/workflows/upstream-sync.yml` | Weekly (and on demand) merge of upstream rust-lang/cargo and huacnlee/cargo into this branch, keeping the fork's commits; opens a PR for review |
+| `.github/workflows/release-home.yml`, `website.yml` | Publish `install.sh` / `install.ps1` and the website at <https://zk3619.github.io/cargo/> |
+
+Build this fork locally:
+
+```sh
+git clone https://github.com/Zk3619/cargo.git
+cd cargo
+cargo build --release   # target/release/cargo
+scripts/install.sh --local target/release/cargo   # macOS/Linux
+scripts/install.ps1 -Local target\release\cargo.exe  # Windows
+```
+
+## Benchmarks
 
 [nsh](https://github.com/longbridge/nsh), a 525-crate workspace, dev build of
-one binary on an 8-core Apple Silicon Mac, Rust 1.99 stable, no compiler
-cache. Five fresh git worktrees of the same commit, built one after another,
-one run:
+one binary on an 8-core Apple Silicon Mac, Rust 1.99 stable, no compiler cache.
+Five fresh git worktrees of the same commit, built one after another:
 
 | Worktree | Cargo | Disk, all worktrees | This fork | Disk, all worktrees |
 |---|---:|---:|---:|---:|
@@ -147,10 +239,8 @@ one run:
 | **Total** | **8.5 min** | **33.6 GB** | **1.6 min** | **5.1 GB** |
 
 Cargo compiles everything again in each worktree. The fork compiles it once:
-dependencies are shared, and so are your crates when their files are the
-same, so each later worktree only links its binary. The shared build
-directory stays under its size limit, twice the largest build of the last
-day.
+dependencies are shared, and so are your crates when their files are the same,
+so each later worktree only links its binary.
 
 Editing and undoing in the second of two worktrees, median of three runs:
 
@@ -163,17 +253,11 @@ Editing and undoing in the second of two worktrees, median of three runs:
 
 ¹ Cranelift for your crates; Cargo uses LLVM.
 
-An edit rebuilds about as fast as with Cargo on stable, up to a second
-slower, including the first edit in a worktree that took every build from
-another one. Undoing an edit, or switching back to a branch, reuses what was
-built before.
-
 ### Across projects
 
-Release builds of Cargo 1.99.0 and this fork, run one after another on the
-same machine: nsh, then [mado](https://github.com/longbridge/mado) (a 330-crate
-app in its own repository), then mado again from an empty build directory, as
-a new worktree or `cargo clean` would start. One run each:
+Release builds of Cargo 1.99.0 and this fork, run one after another on the same
+machine: nsh, then [mado](https://github.com/longbridge/mado) (a 330-crate app
+in its own repository), then mado again from an empty build directory:
 
 | Build | Cargo | This fork |
 |---|---:|---:|
@@ -182,242 +266,138 @@ a new worktree or `cargo clean` would start. One run each:
 | mado again, empty build directory | 513.8 s ¹ | 16.2 s |
 | Disk after nsh and mado | 10.3 GB | 4.9 GB |
 
-¹ Cargo compiles all 330 crates again, as in its first build; the fork
-compiles 2 and takes the rest from `~/.cargo/targets/shared-deps/`.
+¹ Cargo compiles all 330 crates again, as in its first build; the fork compiles
+2 and takes the rest from `~/.cargo/targets/shared-deps/`.
 
-mado builds its dependencies at `opt-level = 3` and nsh at 0, so the two share
-almost nothing (1 of 330 crates); the fork is faster on mado's first build
-because dependencies carry no debug info. The fork's 4.9 GB is both project
-directories (2.3 GB and 0.4 GB) plus the shared dependencies (2.2 GB).
+The fork's 4.9 GB is both project directories (2.3 GB and 0.4 GB) plus the
+shared dependencies (2.2 GB).
 
-## What changes
+## Repository layout
 
-- **One build directory per project.** Your crates build in
-  `~/.cargo/targets/<name>-<hash>/`; the hash comes from the repository's
-  `origin` remote (or, without one, its main `.git` directory), so every
-  worktree, and every clone of the same repository, lands there wherever it is
-  created.
-  Binaries still appear in `./target`.
-- **Fixed directories.** `./target` and `~/.cargo/targets` cannot be moved:
-  `--target-dir`, `CARGO_TARGET_DIR`, `build.target-dir` and `build.build-dir`
-  are ignored with a warning, so no flag, env var or tool can scatter build
-  output elsewhere.
-- **Dependencies are shared by every project.** Registry and git dependencies
-  build once in `~/.cargo/targets/shared-deps/` and are reused by any project
-  that needs the same version, features and profile, the way Go's build cache
-  works. Projects that build them differently (another linker or
-  `RUSTFLAGS`, other values of the variables a build script watches) keep a
-  copy each instead of rebuilding each other's. `cargo check`, clippy, rust-analyzer and `cargo doc` use the same
-  builds instead of checking each dependency again: after a build, a check
-  only looks at your own crates.
-- **Your own crates are shared by worktrees too.** A workspace crate is keyed
-  by the content of its files instead of the checkout it is in, so a new
-  worktree of the same commit reuses every crate another worktree built, and
-  switching back to a branch reuses what it built before. Editing a test or a
-  binary rebuilds only that target. A build script's run is shared too,
-  by the content of what its `rerun-if-changed` and `rerun-if-env-changed`
-  name. Crates whose build script prints neither, names the checkout or
-  watches a missing file or Git's, and crates that read their own path
-  (`env!("CARGO_MANIFEST_DIR")`), still build per worktree. Worktrees also
-  share rustc's incremental caches, so the first edit in a new worktree is
-  incremental too. For this rustc records `.` as
-  the compile directory (`-Zremap-cwd-prefix=.`; on stable through
-  `RUSTC_BOOTSTRAP=1` with no `#![feature]` allowed), so start a debugger
-  from the workspace root.
-- **It cleans itself.** After a build, at most once an hour, the project's
-  units unused for a day are removed, then the least recently used ones until
-  it fits twice its largest build of the last day. Shared dependencies are
-  kept for 7 days, so a project you come back to after a weekend still finds
-  them, and fit 50 GiB. Other projects are collected in the same pass, built
-  again or not: one not built for a day loses its incremental caches, often
-  most of its size (they only speed up the next edit; its builds stay, so
-  coming back rebuilds nothing); one not built for 7 days (a deleted
-  checkout, a repository you stopped working on, the worktree of a finished
-  task) is removed whole; and all of them together fit 50 GiB, the least
-  recently built going first, except those built in the last 6 hours, so
-  moving between more projects than fit does not rebuild them over and over.
-  When the disk has less than 5% free (at most 20 GiB), the least recently
-  built projects go whatever their age: a full disk fails every build.
-  The units an edit replaces are removed right away, unless another worktree
-  uses them. A shared dependency rebuilt because something below it changed
-  (a `cargo update`, another project's lockfile, a new snapshot of a git
-  dependency) keeps only its newest build for the week; the older ones go
-  after a day. Directories in `CARGO_TARGET_TMPDIR` nothing wrote to for a
-  day go too, and so do binaries in `./target` whose build unit was removed
-  (they would otherwise keep its whole size), and so do `deps/`,
-  `incremental/`, `build/` and `.fingerprint/` in `./target`, which only the
-  stock Cargo writes, once nothing has written to them for an hour. Nothing a
-  running build has locked is removed.
-- **No duplicate object files on macOS.** Debuggers and backtraces read the
-  objects inside each rlib, so the loose copies rustc leaves beside it are
-  removed.
-- **Worktrees build at the same time.** Fine-grained locking is on. When two
-  builds need the same dependency at once, one compiles it and the other
-  reuses the result, showing `Blocking` while it waits.
-- **Less debug info in dev builds.** Line tables for workspace members, none
-  for dependencies. A `debug` setting in your profile still wins.
-- **Metadata stored once on nightly.** An rlib normally carries a copy of its
-  `.rmeta`; on a nightly rustc it no longer does (`-Zembed-metadata=no`, as
-  upstream does for a nightly Cargo), about 30% off the shared dependencies.
-- **Cranelift on nightly.** `cargo build` compiles local crates with Cranelift
-  and runs the front end on up to 8 threads (`-Zthreads`). Tests and release
-  builds keep LLVM.
-
-All of these are defaults. To change one:
-
-```toml
-# ~/.cargo/config.toml
-[build.gc]
-max-size = "auto"     # or "15 GiB", "none"
-shared-max-size = "50 GiB"  # shared dependencies; or "none"
-projects-max-size = "50 GiB"  # all other projects together; or "none"
-max-unused = "1 day"
-shared-max-unused = "7 days"  # shared dependencies and idle projects
-frequency = "1 hour"  # or "always", "never"
-enabled = true
+```
+.
+├── src/                      # cargo binary and library
+│   ├── compiler/build_dir_gc.rs   # the build-dir garbage collector
+│   ├── bin/cargo/commands/        # clean, doctor, self-update, …
+│   └── context/mod.rs            # shared_targets_dir (build.gc.home / CARGO_SHARED_HOME)
+├── crates/cargo-util-config/      # config schema, incl. [build.gc] keys
+├── install.sh / install.ps1       # published one-liners
+├── scripts/                      # installers with --local support
+├── docs/OPTIMIZATION-NOTES.zh.md # remaining optimization analysis (中文)
+├── README.md / README.zh.md      # this file / 中文说明
+└── website/                      # https://zk3619.github.io/cargo/
 ```
 
-`CARGO_SHARED_DEPS=0` keeps dependencies in the project's build directory;
-`CARGO_CHECK_SHARED_DEPS=0` only checks them in `cargo check`;
-`CARGO_SHARE_WORKSPACE_UNITS=0` builds your crates per worktree;
-`CARGO_DEV_CRANELIFT=0` keeps LLVM on nightly; `CARGO_RUSTC_THREADS=1` makes
-the front end single-threaded.
+## Acknowledgements
+
+This fork stands entirely on the work of others:
+
+- [**rust-lang/cargo**](https://github.com/rust-lang/cargo) — the Cargo team
+  and every contributor, for Cargo itself and its extensive test suite. This
+  repository tracks it and carries all of its behaviour unchanged by default.
+- [**huacnlee/cargo**](https://github.com/huacnlee/cargo) — the shared, self-GC-ing
+  build directory this fork builds on: one build dir per project keyed by the
+  repository remote, the machine-wide `shared-deps` cache, content-keyed
+  workspace units, fine-grained locking and the `-Zremap-cwd-prefix` trick for
+  worktree-shared incremental caches.
+- [**longbridge**](https://github.com/longbridge) — for [nsh](https://github.com/longbridge/nsh)
+  and [mado](https://github.com/longbridge/mado), the benchmarks above, and the
+  real-world workloads that motivated this work.
+- [**Disktree**](https://huacnlee.github.io/disktree/) — the disk-space
+  visualisation in the screenshot below.
+- The wider Rust build-tools ecosystem: `clap`, `walkdir`, `filetime`,
+  `windows-sys` and the many crates Cargo depends on.
+
+## License
+
+This fork is distributed under the same terms as Cargo: **MIT OR Apache-2.0**.
+See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). Third-party
+notices are in [LICENSE-THIRD-PARTY](LICENSE-THIRD-PARTY).
+
+> [!NOTE]
+> Cargo as distributed with Rust is maintained by the Cargo team. This document
+> and the additions described above are maintained here, in `Zk3619/cargo`;
+> upstream Cargo behaviour and documentation remain those of the Cargo team.
+
+## Screenshot
+
+![Disktree treemap of a home directory: ~/.cargo/targets is 41.7 GB of 99.5 GB, with 711.9 GB of the disk free.](website/public/disktree.webp)
+
+Five days straight on a Linux and a macOS machine, with no `target` cleaned and no full disk.
+All Rust build output on that machine is 41.7 GB.
+
+Background: [why this exists](https://zk3619.github.io/cargo/why/) · posts on X.
+
+**If this helps you, please [sponsor the upstream author](https://github.com/sponsors/huacnlee).**
 
 ---
 
-# Cargo
+# Upstream Cargo
 
-Cargo downloads your Rust project’s dependencies and compiles your project.
+The rest of this file is the upstream Cargo README, kept for reference.
 
-**To start using Cargo**, learn more at [The Cargo Book].
+Cargo downloads your Rust project's dependencies and compiles your project.
 
-**To start developing Cargo itself**, read the [Cargo Contributor Guide].
+**To start using Cargo**, learn more at [The Cargo Book](https://doc.rust-lang.org/cargo/).
 
-[The Cargo Book]: https://doc.rust-lang.org/cargo/
-[Cargo Contributor Guide]: https://rust-lang.github.io/cargo/contrib/
+**To start developing Cargo itself**, read the [Cargo Contributor Guide](https://rust-lang.github.io/cargo/contrib/).
 
-> The Cargo binary distributed through with Rust is maintained by the Cargo
-> team for use by the wider ecosystem.
-> For all other uses of this crate (as a binary or library) this is maintained
-> by the Cargo team, primarily for use by Cargo and not intended for external
-> use (except as a transitive dependency). This crate may make major changes to
-> its APIs.
-
-
-## Compiling from Source
+## Compiling from source
 
 ### Requirements
-
-Cargo requires the following tools and packages to build:
 
 * `cargo` and `rustc`
 * A C compiler [for your platform](https://github.com/rust-lang/cc-rs#compile-time-requirements)
 * `git` (to clone this repository)
 
-**Other requirements:**
+**Optional system libraries** (vendored versions are used automatically when
+the system does not provide them):
 
-The following are optional based on your platform and needs.
+* [`libcurl`](https://curl.se/libcurl/) — network transfers.
+* [`libgit2`](https://libgit2.org/) — fetching git dependencies.
+* [`libssh2`](https://libssh2.org/) — SSH access to git repositories.
+* [`libz`](https://zlib.net/) (zlib) — used by the above C libraries.
+  (Rust code uses [`zlib-rs`](https://github.com/trifectatechfoundation/zlib-rs).)
 
-* `pkg-config` — This is used to help locate system packages, such as `libssl` headers/libraries. This may not be required in all cases, such as using vendored OpenSSL, or on Windows.
-* OpenSSL — Only needed on Unix-like systems and only if the `vendored-openssl` Cargo feature is not used.
-
-  This requires the development headers, which can be obtained from the `libssl-dev` package on Ubuntu or `openssl-devel` with apk or yum or the `openssl` package from Homebrew on macOS.
-
-  If using the `vendored-openssl` Cargo feature, then a static copy of OpenSSL will be built from source instead of using the system OpenSSL.
-  This may require additional tools such as `perl` and `make`.
-
-  On macOS, common installation directories from Homebrew, MacPorts, or pkgsrc will be checked. Otherwise it will fall back to `pkg-config`.
-
-  On Windows, the system-provided Schannel will be used instead.
-
-  LibreSSL is also supported.
-
-**Optional system libraries:**
-
-The build will automatically use vendored versions of the following libraries. However, if they are provided by the system and can be found with `pkg-config`, then the system libraries will be used instead:
-
-* [`libcurl`](https://curl.se/libcurl/) — Used for network transfers.
-* [`libgit2`](https://libgit2.org/) — Used for fetching git dependencies.
-* [`libssh2`](https://www.libssh2.org/) — Used for SSH access to git repositories.
-* [`libz`](https://zlib.net/) (AKA zlib) — Used by the above C libraries for data compression. (Rust code uses [`zlib-rs`](https://github.com/trifectatechfoundation/zlib-rs) instead.)
-
-It is recommended to use the vendored versions as they are the versions that are tested to work with Cargo.
+On macOS the common installation directories from Homebrew, MacPorts or pkgsrc
+are checked; otherwise `pkg-config` is used. On Windows, Schannel is used.
 
 ### Compiling
 
-First, you'll want to check out this repository
-
-```
-git clone https://github.com/rust-lang/cargo.git
+```sh
+git clone https://github.com/Zk3619/cargo.git
 cd cargo
-```
-
-With `cargo` already installed, you can simply run:
-
-```
 cargo build --release
 ```
 
 ## Adding new subcommands to Cargo
 
-Cargo is designed to be extensible with new subcommands without having to modify
-Cargo itself. See [Custom subcommands] for more details and the [Cargo Plugins
-category] on crates.io for a list of community-developed subcommands.
-
-[Custom subcommands]: https://doc.rust-lang.org/cargo/reference/external-tools.html#custom-subcommands
-[Cargo Plugins category]: https://crates.io/categories/development-tools::cargo-plugins
-
+Cargo is designed to be extensible with new subcommands without having to
+modify Cargo itself. See [Custom subcommands](https://doc.rust-lang.org/cargo/reference/external-tools.html#custom-subcommands)
+and the [Cargo Plugins category](https://crates.io/categories/development-tools::cargo-plugins)
+on crates.io.
 
 ## Releases
 
-Cargo releases coincide with Rust releases.
-High level release notes are available as part of [Rust's release notes][rel].
-Detailed release notes are available in the [changelog].
-
-[rel]: https://github.com/rust-lang/rust/blob/master/RELEASES.md
-[changelog]: https://doc.rust-lang.org/nightly/cargo/CHANGELOG.html
+Cargo releases coincide with Rust releases. High-level release notes are part
+of [Rust's release notes](https://github.com/rust-lang/rust/blob/master/RELEASES.md);
+detailed notes are in the [changelog](https://doc.rust-lang.org/nightly/cargo/CHANGELOG.html).
 
 ## Reporting issues
 
-Found a bug? We'd love to know about it!
-
-Please report all issues on the GitHub [issue tracker][issues].
-
-[issues]: https://github.com/rust-lang/cargo/issues
+Upstream Cargo issues go to the [rust-lang/cargo issue tracker](https://github.com/rust-lang/cargo/issues).
+Issues specific to this fork's additions go to [Zk3619/cargo issues](https://github.com/Zk3619/cargo/issues).
 
 ## Contributing
 
-See the **[Cargo Contributor Guide]** for a complete introduction
-to contributing to Cargo.
-
-Code documentation: <https://doc.rust-lang.org/nightly/nightly-rustc/cargo/>
-
-## More projects
-
-- [Disktree](https://huacnlee.github.io/disktree/) — A native disk-space explorer for macOS and Linux. See what fills your disk as a nested treemap, and review every path before removing anything.
-- [Omasend](https://huacnlee.github.io/omasend/) — A native LocalSend client. Share files, folders, screenshots, and text over your local network, with no account or cloud upload.
-- [Omamail](https://huacnlee.github.io/omamail/) — A native email and calendar app with multiple accounts and keyboard navigation. Runs as an Omarchy plugin or a standalone desktop app.
-- [Noop](https://huacnlee.github.io/noop/) — Your own AI team. Claude Code and Codex agents on your own computers do the daily work and only ask when something really needs you.
-- [omarchy-mihoro](https://github.com/huacnlee/omarchy-mihoro) — An Omarchy bar panel for Mihoro. Monitor your proxy, switch between Rule, Global, and Direct modes, and manage subscriptions.
-- [omarchy-which-key](https://github.com/huacnlee/omarchy-which-key) — Which Key for the desktop. Hold Super to see a shortcut guide drawn from your active Omarchy and Hyprland keybindings.
-
-## License
-
-Cargo is primarily distributed under the terms of both the MIT license
-and the Apache License (Version 2.0).
-
-See [LICENSE-APACHE](LICENSE-APACHE) and [LICENSE-MIT](LICENSE-MIT) for details.
+See the **[Cargo Contributor Guide](https://rust-lang.github.io/cargo/contrib/)**.
+Code documentation: <https://doc.rust-lang.org/nightly/nightly-rustc/cargo/>.
 
 ### Third party software
 
-This product includes software developed by the OpenSSL Project
-for use in the OpenSSL Toolkit (https://www.openssl.org/).
-
-In binary form, this product includes software that is licensed under the
-terms of the GNU General Public License, version 2, with a linking exception,
-which can be obtained from the [upstream repository][1].
-
+This product includes software developed by the OpenSSL Project for use in the
+OpenSSL Toolkit (<https://www.openssl.org/>). In binary form, this product
+includes software licensed under the terms of the GNU General Public License,
+version 2, with a linking exception, obtainable from the
+[upstream repository](https://github.com/libgit2/libgit2).
 See [LICENSE-THIRD-PARTY](LICENSE-THIRD-PARTY) for details.
-
-[1]: https://github.com/libgit2/libgit2
-

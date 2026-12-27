@@ -19,8 +19,11 @@
 - **变体去重**：对同 crate 同 target 的变体，先比「变体文件」（`.cargo-variant`）签名，
   再把真正内容（rlib 里除时间戳/路径外的元数据）做一次摘要；摘要相同就共用一份。
   风险：rlib 内嵌绝对路径，直接哈希不行，需要差量比较，收益中等。
-- **更便宜**：给 `[build.gc]` 加 `variant-max-age` 之类的项，或直接把
-  `max-unused` 从 1 天调到 12 小时（`[build.gc] max-unused = "12 hours"`）。
+  **实测后放弃**：1506 个变体里同签名重复的只有 12 个（0.8%，31 MB），而且同签名的两份在
+  fingerprint 里记录的 `local`/`deps` 路径不同，并非字节级相同——共用一份要改 unit 目录
+  布局，收益抵不上风险。
+- **更便宜**：直接把 `max-unused` 从 1 天调到 12 小时——**已做**，现在是默认值
+  （`[build.gc] max-unused = "12 hours"`）。
 - **更直接**：`build.gc.frequency = "always"` 只在需要时开；默认 hourly 意味着「一口气跑
   20 次 build」期间不会回收。实测 1506 个变体里大多数是重复的 `cargo build` × 不同
   `RUSTFLAGS`/profile 组合。
@@ -31,8 +34,8 @@
 共享依赖目录 `shared-deps/` 里的 295 个 crate 至今没有专门的清理入口（只能靠 GC 的
 7 天 / 50 GiB 上限）。用户以为 `cargo clean` 清干净了，实际 `~/.cargo/targets` 还是满的。
 
-可做：`cargo clean --shared`（或 `cargo clean --gc`）一个子命令，删 `shared-deps/` 里
-未被任何项目引用的变体。这是把「你不知道磁盘为什么还满」变成显式操作。
+**已做**：`cargo clean --shared`（可 `--dry-run`）一条命令清空 `shared-deps/`，
+并有 `cargo doctor` 打印各目录占用与 GC 设置——把「你不知道磁盘为什么还满」变成显式操作。
 
 ### A3. 项目 build 目录里的增量缓存是最大头
 
@@ -41,8 +44,8 @@
 一个 500 crate 的 workspace，每个 crate 2 个增量目录是最保守的设置；对「只在 IDE 里
 偶尔改」的 crate 收益很低。
 
-可做：把 `KEEP_INCREMENTAL` 做成配置（如 `[build.gc] keep-incremental = 1`），或按
-「最近 6 小时改过才保留 2 份，否则 1 份」。改动小、风险低（最坏丢一次增量，全量重建）。
+**已做**：`build.gc.keep-incremental`（默认 2），并改为「最近 6 小时内编辑过的 crate
+保留配置份数，其余只留最新 1 份」；`max-unused` 默认也由 1 天降为 12 小时。
 
 ### A4. Windows 上 `rustup self update` 会静默换回官方 cargo
 
@@ -54,8 +57,8 @@
 可做（按成本递增）：
 
 1. 在 `cargo --version` 里检测 `is_fork()` 的字符串已足够，问题是没人看；
-2. 加一个 `cargo doctor` 子命令：检查 `cargo.exe` 是不是 fork、共享目录是否在用、
-   GC 是否在跑——成本小、可见性高；
+2. 加一个 `cargo doctor` 子命令：检查共享目录是否在用、占用多大、GC 设置如何、
+   磁盘是否将满——**已做**；
 3. Windows 上装一个计划任务（`schtasks` / Task Scheduler）做 guard，等价于 macOS 的
    launchd agent；成本中等，且需要用户同意。
 
@@ -67,7 +70,7 @@
 `check` 的冷启动仍需 2.6 s（小项目）。如果项目里大量依赖具 `build.rs`，`build/` 的执行
 结果（`OUT_DIR`）是共享的、已经最快。这一项建议先做 profile 再决定。
 
-### B2. 字符串层面的 `sync_tree` 共享
+### B2. 字符串层面的 `sync_tree` 共享（已实测，收益可忽略）
 
 `shared_units.rs` 按内容哈希 workspace crate；但每个 crate 的 unit 目录里仍有
 `deps/*.d`、`.cargo-variant`、`output` 这些元数据文件。同一份源码在两个 worktree 里
@@ -93,5 +96,11 @@ frontend 已经并行得不错，瓶颈在别处（宏展开 / trait 解析）�
 
 - `build.gc.home` / `CARGO_SHARED_HOME`：把共享构建目录搬出系统盘（C: 只剩 11 GB 时必需）。
 - 身份迁移到 `Zk3619/cargo`（`cargo -V`、self-update、安装脚本、测试断言）。
-- 跨平台脚本：`scripts/{install,package,release}.{sh,ps1}`。
-- `README.zh.md`。
+- 跨平台安装脚本：`install.{sh,ps1}`、`scripts/install.{sh,ps1}`（打包/发布脚本已移除，
+  发布交给 `.github/workflows/release.yml`）。
+- 中英双语文档：`README.md`、`README.zh.md`。
+- `cargo clean --shared`、`cargo doctor`。
+- GC 默认值：`max-unused = 12 hours`、`build.gc.keep-incremental`（最近 6 小时的 crate 保留）。
+- 上游跟进：`.github/workflows/upstream-sync.yml` 每周把 rust-lang/cargo（按 release tag）
+  与 huacnlee/cargo 合入并开 PR。
+- cwd 相对化（B2）经实测放弃：`shared-deps` 3.1 GB 里绝对路径合计约 0.5 MB。

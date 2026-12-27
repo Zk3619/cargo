@@ -660,9 +660,10 @@ pub struct CargoBuildConfig {
 /// ```toml
 /// [build.gc]
 /// enabled = true
-/// max-unused = "1 day"
+/// max-unused = "12 hours"
 /// max-size = "auto" # twice the largest build of the last max-unused
 /// frequency = "1 hour"
+/// keep-incremental = 2
 /// ```
 #[cfg_attr(feature = "unstable-schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Deserialize, Serialize, Default)]
@@ -697,6 +698,9 @@ pub struct BuildDirGcConfig {
     pub projects_max_size: Option<String>,
     /// How often to scan the build-dir: `"always"`, `"never"`, or a span.
     pub frequency: Option<String>,
+    /// Incremental dirs kept per crate name while the crate was edited in the
+    /// last 6 hours; older crates keep only the newest. Defaults to 2.
+    pub keep_incremental: Option<u32>,
 }
 
 /// Metrics collection for build analysis.

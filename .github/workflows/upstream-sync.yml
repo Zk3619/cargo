@@ -1,0 +1,100 @@
+# Keeps this fork current with both upstreams without dropping its own commits.
+#
+# Weekly, or on demand, it merges in order:
+#   1. rust-lang/cargo      (tagged releases, so the merge base stays sane)
+#   2. huacnlee/cargo       (the fork this one builds on)
+# and pushes the result to `sync/upstream-YYYY-MM-DD`. A PR is opened for
+# review: a merge can conflict or build broken, and nobody should find out
+# from a red main branch. Squash the fork's own commits out of the PR's
+# history only if you mean to stop applying them.
+#
+# Conflicts are left in place (the branch is pushed only on a clean merge), so
+# the PR body says what to do: fetch the branch, resolve by hand, push.
+
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: 'Upstream to merge (rust-lang, huacnlee, or both)'
+        default: both
+        type: choice
+        options: [both, rust-lang, huacnlee]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # The default GITHUB_TOKEN cannot push a branch that triggers other
+          # workflows; this only needs to push a branch and open a PR.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git
+        run: |
+          git config user.name 'upstream-sync'
+          git config user.email 'upstream-sync@users.noreply.github.com'
+          git remote add rust-lang https://github.com/rust-lang/cargo.git || true
+          git remote add huacnlee https://github.com/huacnlee/cargo.git || true
+
+      - name: Merge upstreams
+        id: merge
+        run: |
+          set -o pipefail
+          branch="sync/upstream-$(date -u +%Y-%m-%d)"
+          git switch -c "$branch"
+          wanted="${{ github.event.inputs.upstream || 'both' }}"
+          failed=""
+          if [ "$wanted" != "huacnlee" ]; then
+            git fetch --tags rust-lang
+            # Tagged releases only: rust-lang/cargo's main moves by rebase and
+            # would drag in every commit between releases. huacnlee/cargo tags
+            # every release `v<cargo version>-<n>`, so its own `v0.103.0-6` is
+            # newer than rust-lang's `0.102.0`; comparing by version would pick
+            # a tag in the fork's own history and never advance. Pick the newest
+            # release tag that is *not* already an ancestor of this branch.
+            latest=$(git tag -l '0.*' --sort=-v:refname | while read -r t; do
+              git merge-base --is-ancestor "$t" HEAD || { echo "$t"; break; }
+            done)
+            echo "rust-lang/cargo: ${latest:-up to date}"
+            [ -n "$latest" ] && { git merge --no-edit -m "merge rust-lang/cargo $latest" "$latest" || failed="rust-lang/$latest"; }
+          fi
+          if [ "$wanted" != "rust-lang" ] && [ -z "$failed" ]; then
+            git fetch huacnlee main
+            echo "huacnlee/cargo: $(git rev-parse --short huacnlee/main)"
+            git merge --no-edit -m "merge huacnlee/cargo" huacnlee/main || failed="huacnlee/main"
+          fi
+          if [ -n "$failed" ]; then
+            echo "conflict=$failed" >> "$GITHUB_OUTPUT"
+            echo "branch=$branch" >> "$GITHUB_OUTPUT"
+            git merge --abort || true
+            exit 0
+          fi
+          git push origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request
+        if: steps.merge.outputs.branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          branch="${{ steps.merge.outputs.branch }}"
+          conflict="${{ steps.merge.outputs.conflict }}"
+          if [ -n "$conflict" ]; then
+            body="Conflicts with \`$conflict\`: fetch \`$branch\` locally, run \`git merge\`, resolve, commit and push it to the same branch, then re-run this workflow to open the PR on a clean merge."
+          else
+            body="Clean merge. Review the diff for fork-specific expectations (tests in \`tests/testsuite/fork_defaults.rs\`) and merge."
+          fi
+          gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
+            --title "chore: sync with upstream ($(date -u +%Y-%m-%d))" --body "$body" \
+          || gh pr edit "$branch" --body "$body"

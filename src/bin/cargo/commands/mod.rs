@@ -9,6 +9,7 @@ pub fn builtin() -> Vec<Command> {
         clean::cli(),
         config::cli(),
         doc::cli(),
+        doctor::cli(),
         fetch::cli(),
         fix::cli(),
         generate_lockfile::cli(),
@@ -56,6 +57,7 @@ pub fn builtin_exec(cmd: &str) -> Option<Exec> {
         "clean" => clean::exec,
         "config" => config::exec,
         "doc" => doc::exec,
+        "doctor" => doctor::exec,
         "fetch" => fetch::exec,
         "fix" => fix::exec,
         "generate-lockfile" => generate_lockfile::exec,
@@ -101,6 +103,7 @@ pub mod check;
 pub mod clean;
 pub mod config;
 pub mod doc;
+pub mod doctor;
 pub mod fetch;
 pub mod fix;
 pub mod generate_lockfile;

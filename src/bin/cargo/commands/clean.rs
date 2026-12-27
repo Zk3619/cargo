@@ -34,6 +34,13 @@ pub fn cli() -> Command {
         .arg_target_dir()
         .arg_manifest_path()
         .arg_dry_run("Display what would be deleted without deleting anything")
+        .arg(
+            flag(
+                "shared",
+                "Clean the shared-deps build dir that all projects use (fork)",
+            )
+            .conflicts_with_all(["package", "workspace", "doc"]),
+        )
         .args_conflicts_with_subcommands(true)
         .subcommand(
             subcommand("gc")
@@ -157,6 +164,11 @@ pub fn exec(gctx: &mut GlobalContext, args: &ArgMatches) -> CliResult {
             unreachable!("unexpected command {}", cmd)
         }
         None => {}
+    }
+
+    if args.flag("shared") {
+        cargo::compiler::build_dir_gc::clean_shared(gctx, args.dry_run())?;
+        return Ok(());
     }
 
     let ws = args.workspace(gctx)?;

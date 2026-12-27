@@ -13,8 +13,10 @@
 //!    first, it removes
 //!    * build units (`build/<pkg>/<hash>/`) not used for `build.gc.max-unused`,
 //!    * incremental session dirs (`incremental/<crate>-<id>/`) likewise, and
-//!      all but the [`KEEP_INCREMENTAL`] most recent of each crate (every
-//!      checkout, feature set and profile gets its own),
+//!      all but `build.gc.keep-incremental` (default 2) most recent of each
+//!      crate while it was edited in the last [`KEEP_INCREMENTAL_RECENT`],
+//!      then all but the newest (every checkout, feature set and profile gets
+//!      its own),
 //!    * leftovers from the old layout (`deps/`, `.fingerprint/`,
 //!      `build/<pkg>-<hash>/`),
 //!
@@ -89,9 +91,10 @@ use crate::compiler::BuildRunner;
 use crate::compiler::fingerprint;
 use crate::compiler::locking::{GC_LOCK_FILE, is_gc_lock_file, unit_gc_lock_path};
 use crate::compiler::shared_units::{self, OUT_LINKS_DIR, VARIANTS_DIR};
+use crate::context;
 use crate::util::flock;
 use crate::util::time_span::maybe_parse_time_span;
-use crate::util::{CargoResult, HumanBytes};
+use crate::util::{CargoResult, GlobalContext, HumanBytes};
 use crate::workspace::features;
 use crate::workspace::gc::parse_human_size;
 use cargo_util::collections::HashSet;
@@ -113,7 +116,7 @@ const BUILD_SIZES_FILE: &str = ".cargo-gc-sizes";
 /// The size of a whole project build-dir when it was last measured.
 const SIZE_CACHE_FILE: &str = ".cargo-gc-du";
 
-const DEFAULT_MAX_UNUSED: Duration = Duration::from_secs(24 * 60 * 60);
+const DEFAULT_MAX_UNUSED: Duration = Duration::from_secs(12 * 60 * 60);
 const DEFAULT_SHARED_MAX_UNUSED: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const DEFAULT_SHARED_MAX_SIZE: u64 = 50 * 1024 * 1024 * 1024;
 const DEFAULT_PROJECTS_MAX_SIZE: u64 = 50 * 1024 * 1024 * 1024;
@@ -129,7 +132,11 @@ const DEFAULT_FREQUENCY: Duration = Duration::from_secs(60 * 60);
 /// concurrent builds held locks on remaining units.
 const RETRY_DELAY: Duration = Duration::from_secs(60);
 /// Incremental dirs kept per crate name, the most recently used first.
-const KEEP_INCREMENTAL: usize = 2;
+const DEFAULT_KEEP_INCREMENTAL: usize = 2;
+/// A crate edited within this window keeps `KEEP_INCREMENTAL` copies of its
+/// incremental dirs; one not edited for this long keeps one. The extra copy
+/// only helps the next edit in the same crate.
+const KEEP_INCREMENTAL_RECENT: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum MaxSize {
@@ -154,6 +161,9 @@ struct GcSettings {
     projects_max_size: MaxSize,
     /// `None` means never collect.
     frequency: Option<Duration>,
+    /// Incremental dirs kept per crate name: `KEEP_INCREMENTAL` for a crate
+    /// edited within `KEEP_INCREMENTAL_RECENT`, `1` after that.
+    keep_incremental: usize,
 }
 
 impl Default for GcSettings {
@@ -165,6 +175,7 @@ impl Default for GcSettings {
             shared_max_size: MaxSize::Bytes(DEFAULT_SHARED_MAX_SIZE),
             projects_max_size: MaxSize::Bytes(DEFAULT_PROJECTS_MAX_SIZE),
             frequency: Some(DEFAULT_FREQUENCY),
+            keep_incremental: DEFAULT_KEEP_INCREMENTAL,
         }
     }
 }
@@ -214,6 +225,17 @@ impl GcSettings {
             Some("always") => Some(Duration::ZERO),
             Some(s) => Some(span("frequency", s)?),
         };
+        let keep_incremental = match cfg.keep_incremental {
+            None => DEFAULT_KEEP_INCREMENTAL,
+            Some(n) => {
+                if n == 0 {
+                    return Err(anyhow::format_err!(
+                        "config option `build.gc.keep-incremental` must be at least 1, got 0"
+                    ));
+                }
+                n as usize
+            }
+        };
         Ok(Some(GcSettings {
             max_unused,
             max_size,
@@ -221,6 +243,7 @@ impl GcSettings {
             shared_max_size,
             projects_max_size,
             frequency,
+            keep_incremental,
         }))
     }
 }
@@ -367,6 +390,27 @@ fn run_inner(build_runner: &BuildRunner<'_, '_>, build_start: SystemTime) -> Car
             ),
         )?;
     }
+    Ok(())
+}
+
+/// Removes the whole build-dir shared by all projects (`shared-deps`):
+/// including the units in use by a build running at that moment, which only
+/// have to be rebuilt later. See `cargo clean --shared`.
+pub fn clean_shared(gctx: &GlobalContext, dry_run: bool) -> CargoResult<()> {
+    let dir = context::shared_targets_dir(gctx).join("shared-deps");
+    if !dir.is_dir() {
+        gctx.shell()
+            .status("Clean", format!("{}: nothing to clean", dir.display()))?;
+        return Ok(());
+    }
+    let bytes = cargo_util::du(&dir, &[]).unwrap_or(0);
+    if !dry_run {
+        paths::remove_dir_all(&dir)?;
+    }
+    gctx.shell().status(
+        if dry_run { "Would clean" } else { "Cleaned" },
+        format!("{} ({:.1} shared)", dir.display(), HumanBytes(bytes)),
+    )?;
     Ok(())
 }
 
@@ -589,11 +633,20 @@ fn collect(
             crate_name(a).cmp(crate_name(b)).then(b_use.cmp(a_use))
         });
         for (i, (dir, last_use)) in incremental.iter().enumerate() {
+            let name = crate_name(dir);
             let rank = incremental[..i]
                 .iter()
-                .filter(|(d, _)| crate_name(d) == crate_name(dir))
+                .filter(|(d, _)| crate_name(d) == name)
                 .count();
-            if rank >= KEEP_INCREMENTAL {
+            // A crate edited in the last `KEEP_INCREMENTAL_RECENT` keeps every
+            // copy up to the configured limit; one idle longer keeps only the
+            // newest, because the older copies only speed the next edit there.
+            let kept = if age(*last_use) <= KEEP_INCREMENTAL_RECENT {
+                settings.keep_incremental
+            } else {
+                1
+            };
+            if rank >= kept {
                 remove(dir, None, removed)?;
             } else if *last_use < build_start {
                 candidates.push(Candidate::new(dir.clone(), *last_use));
@@ -1049,7 +1102,7 @@ fn min_free_space(disk_size: u64) -> u64 {
 
 /// `(available, total)` bytes of the file system holding `path`.
 #[cfg(unix)]
-fn disk_space(path: &Path) -> Option<(u64, u64)> {
+pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
@@ -1064,7 +1117,7 @@ fn disk_space(path: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(windows)]
-fn disk_space(path: &Path) -> Option<(u64, u64)> {
+pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();

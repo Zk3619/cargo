@@ -31,7 +31,8 @@
 pub mod artifact;
 mod build_config;
 pub(crate) mod build_context;
-mod build_dir_gc;
+#[doc(hidden)]
+pub mod build_dir_gc;
 pub(crate) mod build_runner;
 mod compilation;
 mod compile_kind;

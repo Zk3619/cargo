@@ -87,6 +87,61 @@ fn gc_keeps_two_incremental_dirs_per_crate() {
 }
 
 #[cargo_test]
+fn gc_keep_incremental_is_configurable() {
+    let p = project().file("src/main.rs", "fn main() {}").build();
+    fork_cargo(&p, "build").run();
+
+    let incremental = shared_build_dir().join("debug/incremental");
+    for id in ["a", "b", "c", "d"] {
+        let dir = incremental.join(format!("bar-{id}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("s-session"), "").unwrap();
+    }
+    fork_cargo(&p, "build")
+        .env("CARGO_BUILD_GC_FREQUENCY", "always")
+        .env("CARGO_BUILD_GC_KEEP_INCREMENTAL", "1")
+        .run();
+
+    let left = fs::read_dir(&incremental)
+        .unwrap()
+        .filter(|e| {
+            let name = e.as_ref().unwrap().file_name();
+            name.to_str().unwrap().starts_with("bar-")
+        })
+        .count();
+    assert_eq!(left, 1);
+}
+
+#[cargo_test]
+fn clean_shared_removes_the_shared_deps_dir() {
+    let p = project().file("src/main.rs", "fn main() {}").build();
+    let shared = paths::cargo_home().join("targets/shared-deps");
+    fs::create_dir_all(shared.join("debug/deps")).unwrap();
+    fs::write(shared.join("debug/deps/libx.rlib"), "").unwrap();
+
+    fork_cargo(&p, "clean --shared --dry-run")
+        .with_stderr_contains("[..]shared-deps ([FILE_SIZE]B shared)")
+        .run();
+    assert!(shared.is_dir());
+
+    fork_cargo(&p, "clean --shared")
+        .with_stderr_contains("[..]Cleaned [..]shared-deps ([FILE_SIZE]B shared)")
+        .run();
+    assert!(!shared.exists());
+}
+
+#[cargo_test]
+fn doctor_reports_the_build_dirs() {
+    let p = project().file("src/main.rs", "fn main() {}").build();
+    fork_cargo(&p, "doctor")
+        .with_stderr_contains("[..](Zk3619/cargo, https://zk3619.github.io/cargo/)")
+        .with_stderr_contains("[..]targets (default)")
+        .with_stderr_contains("[..]shared-deps (missing)")
+        .with_stderr_contains("[..]on (build.gc defaults)")
+        .run();
+}
+
+#[cargo_test]
 fn gc_records_build_sizes() {
     let p = project().file("src/main.rs", "fn main() {}").build();
     fork_cargo(&p, "build").run();
@@ -2311,7 +2366,11 @@ fn shared_home_moves_both_build_dirs() {
     // Nothing this build wrote is left in the default cargo home.
     let targets = paths::cargo_home().join("targets");
     if targets.exists() {
-        assert!(!targets.join("shared-deps").exists(), "{}", targets.display());
+        assert!(
+            !targets.join("shared-deps").exists(),
+            "{}",
+            targets.display()
+        );
     }
 }
 
@@ -2319,10 +2378,7 @@ fn shared_home_moves_both_build_dirs() {
 fn shared_home_from_config() {
     let p = project()
         .file("src/lib.rs", "")
-        .file(
-            ".cargo/config.toml",
-            "[build.gc]\nhome = 'from-config'\n",
-        )
+        .file(".cargo/config.toml", "[build.gc]\nhome = 'from-config'\n")
         .build();
 
     fork_cargo(&p, "build").run();
