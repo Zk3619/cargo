@@ -1,4 +1,4 @@
-# huacnlee/cargo
+# Zk3619/cargo
 
 **Stop deleting `target`.**
 
@@ -7,43 +7,86 @@ share one build directory that stays under a size limit on its own, so you
 never clean it and never rebuild from scratch. Install it and you are done:
 there is nothing to configure.
 
-https://huacnlee.github.io/cargo/
+This repository is a fork of [huacnlee/cargo](https://github.com/huacnlee/cargo)
+(itself a fork of [rust-lang/cargo](https://github.com/rust-lang/cargo)). It adds:
+
+- **A build directory you can move** — `[build.gc] home` in `config.toml` and
+  the `CARGO_SHARED_HOME` environment variable move the per-project build-dirs
+  and the shared dependency dir off the system drive (which is where
+  `~/.cargo/targets` lives by default). Unset, behaviour is unchanged.
+- **Cross-platform scripts** — one-command install/uninstall, local packaging,
+  and GitHub release, for Windows / macOS / Linux (`scripts/`).
+- **Chinese docs** — [README.zh.md](README.zh.md).
+
+The upstream documentation is below.
+
+## Platform support
+
+| Platform | Install | Guard (keeps rustup from replacing it) | Package |
+|---|---|---|---|
+| macOS | `install.sh` / `scripts/install.sh` | launchd agent | `scripts/package.sh` |
+| Linux | `install.sh` / `scripts/install.sh` | systemd user unit | `scripts/package.sh` |
+| Windows | `install.ps1` / `scripts/install.ps1` | none — rerun after `rustup self update` | `scripts/package.ps1` |
+
+The installers replace `$CARGO_HOME/bin/cargo` with this fork and keep the old
+one as `cargo.rustup`; `--uninstall` / `-Uninstall` restores it. They also turn
+off rustup's automatic self-update (which would put the proxy back), and add
+the Cranelift component to a nightly toolchain if one is installed.
+
+The installers do not edit your Cargo config. To move the shared build-dirs
+off a full system drive, add to `~/.cargo/config.toml`:
+
+```toml
+[build.gc]
+home = "D:/rust-build/targets"   # any directory with room; relative paths resolve
+                                 # against the working directory
+```
+
+or set `CARGO_SHARED_HOME` for one command. Without either, the dirs stay at
+`~/.cargo/targets` as upstream.
+
+## Scripts
+
+| Script | What it does |
+|---|---|
+| `scripts/install.sh` · `scripts/install.ps1` | install from a release, or `--local PATH` for a locally built binary; `--uninstall` restores the rustup proxy |
+| `scripts/package.sh` · `scripts/package.ps1` | build this platform's release binary and produce `dist/cargo-<version>-<target>.tar.gz` (`.zip` on Windows) + `dist/SHA256SUMS` |
+| `scripts/release.sh` · `scripts/release.ps1` | tag and push `v<version>`, letting the Release workflow build all platforms and publish the GitHub release (or `--local` to upload local `dist/` assets) |
+
+The top-level `install.sh` / `install.ps1` are the published one-liners and work
+on the same platforms as before; `scripts/` are the same logic with local-build
+support (`--local` / `-Local`), a `--no-rustup` switch, and packaging/release
+helpers.
+
+See [docs/OPTIMIZATION-NOTES.zh.md](docs/OPTIMIZATION-NOTES.zh.md) for the
+remaining optimization analysis.
+
+## 中文文档
+
+[README.zh.md](README.zh.md) — 本项目（含 `build.gc.home` 和跨平台脚本）的完整中文说明。
+
+https://zk3619.github.io/cargo/
 
 ![Disktree treemap of a home directory: ~/.cargo/targets is 41.7 GB of 99.5 GB, with 711.9 GB of the disk free.](website/public/disktree.webp)
 
 Five days straight on my Linux and macOS computers, with no `target` cleaned and
 no full disk. All Rust build output on this machine is 41.7 GB.
 
-Why and how I built it: [the background](https://huacnlee.github.io/cargo/why/) and
-[my posts on X](https://huacnlee.github.io/cargo/why/#posts).
+Why and how I built it: [the background](https://zk3619.github.io/cargo/why/) and
+[my posts on X](https://zk3619.github.io/cargo/why/#posts).
 
 **If this helps you, please [sponsor me](https://github.com/sponsors/huacnlee).**
-
-## 中文介绍
-
-**不用再删 `target` 了。**
-
-这是一个可以直接替换官方 Cargo 的分支，为同时跑大量 git worktree 和 AI Agent 的电脑而做。
-所有 worktree 共用一个构建目录，它会自己控制在大小限制之内，所以不用清理，也不会再从头编译。
-只需要安装，不需要任何配置。
-
-在我的 Linux 和 macOS 电脑上已经连续用了 5 天，没有清理过 `target`，磁盘也没有再占满。上面
-截图这台电脑的全部 Rust 构建产物一共 41.7 GB。
-
-为什么做、怎么做的，见[项目背景](https://huacnlee.github.io/cargo/zh-CN/why/)和[我在 X 上的记录](https://huacnlee.github.io/cargo/zh-CN/why/#posts)。
-
-**如果这个项目帮到了你，请[赞助我](https://github.com/sponsors/huacnlee)。**
 
 ## Install
 
 ```sh
-curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh
+curl -fsSL https://zk3619.github.io/cargo/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://huacnlee.github.io/cargo/install.ps1 | iex
+irm https://zk3619.github.io/cargo/install.ps1 | iex
 ```
 
 This replaces `~/.cargo/bin/cargo` and keeps the rustup proxy as
@@ -63,13 +106,13 @@ rerun the installer after `rustup self update`.
 To uninstall and put the rustup proxy back:
 
 ```sh
-curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh -s -- --uninstall
+curl -fsSL https://zk3619.github.io/cargo/install.sh | sh -s -- --uninstall
 ```
 
 Windows (PowerShell):
 
 ```powershell
-& ([scriptblock]::Create((irm https://huacnlee.github.io/cargo/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://zk3619.github.io/cargo/install.ps1))) -Uninstall
 ```
 
 It keeps itself up to date: at most once a day, after a command, cargo checks
@@ -84,7 +127,7 @@ Check which cargo is active:
 
 ```console
 $ cargo -V
-cargo 1.101.0 (ea4e34c28 2026-10-29) (huacnlee/cargo 0.102.0-1, https://huacnlee.github.io/cargo/)
+cargo 1.102.0 (ae70de82f 2026-12-27) (Zk3619/cargo, https://zk3619.github.io/cargo/)
 ```
 
 ## Results
