@@ -262,6 +262,18 @@ worktree 只链接各自的二进制（0.23 s）：单次构建快 4 倍，磁�
 | 5 | 87.6 s | 33.6 GB | 4.8 s | 5.1 GB |
 | **合计** | **8.5 min** | **33.6 GB** | **1.6 min** | **5.1 GB** |
 
+在 nsh 的两个 worktree 中的第二个里编辑和撤销，三次运行取中位数（同样来自
+huacnlee/cargo）：
+
+| 步骤 | Cargo | 本 fork | Cargo + nightly | 本 fork + nightly ¹ |
+|---|---:|---:|---:|---:|
+| 改一个核心 crate | 9.1 s | 9.7 s | 10.4 s | 9.2 s |
+| 再改一次 | 8.7 s | 9.8 s | 11.8 s | 9.4 s |
+| 撤销改动 | 8.8 s | 3.4 s | 10.4 s | 3.2 s |
+| 两个 worktree 的磁盘 | 14 GB | 5.6 GB | 14 GB | 4.3 GB |
+
+¹ 本地 crate 用 Cranelift；Cargo 用 LLVM。
+
 ## 仓库结构
 
 ```

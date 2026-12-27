@@ -313,6 +313,18 @@ reference — not measured on this machine:
 | 5 | 87.6 s | 33.6 GB | 4.8 s | 5.1 GB |
 | **Total** | **8.5 min** | **33.6 GB** | **1.6 min** | **5.1 GB** |
 
+Editing and undoing in the second of two worktrees of nsh, median of three
+runs (also from huacnlee/cargo):
+
+| Step | Cargo | This fork | Cargo, nightly | This fork, nightly ¹ |
+|---|---:|---:|---:|---:|
+| Edit a core crate | 9.1 s | 9.7 s | 10.4 s | 9.2 s |
+| Edit it again | 8.7 s | 9.8 s | 11.8 s | 9.4 s |
+| Undo the edit | 8.8 s | 3.4 s | 10.4 s | 3.2 s |
+| Disk, both worktrees | 14 GB | 5.6 GB | 14 GB | 4.3 GB |
+
+¹ Cranelift for your crates; Cargo uses LLVM.
+
 ## Repository layout
 
 ```
