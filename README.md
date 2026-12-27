@@ -1,12 +1,8 @@
-# Zk3619/cargo
+# A Cargo fork that shares and self-cleans its build directory
 
 <div align="center">
 
 **Stop deleting `target`.**
-
-A drop-in Cargo fork that shares one build directory across every git worktree,
-every clone and every project on your machine, keeps it under a size limit on
-its own, and never makes you sit through a full rebuild.
 
 [Install](#install) · [What changes](#what-changes) · [Configuration](#configuration) ·
 [Scripts & CI](#scripts-and-ci) · [Benchmarks](#benchmarks) · [中文文档](README.zh.md)
@@ -82,6 +78,11 @@ and on macOS and Linux installs a guard — a launchd agent or a systemd user
 unit — that restores this cargo as soon as anything replaces it (log:
 `~/.cargo/bin/.cargo-fork/guard.log`). `--no-guard` skips it; on Windows,
 rerun the installer after `rustup self update`.
+
+Uninstall is the same script: `--uninstall` (`-Uninstall` on Windows) puts the
+rustup proxy back and undoes the rest — the guard, the `auto-self-update`
+value, the Cranelift component only if this installer added it, and the
+`.cargo-fork/` records; see [Scripts and CI](#scripts-and-ci).
 
 Check which cargo is active:
 
@@ -223,44 +224,79 @@ scripts/install.sh --local target/release/cargo      # macOS/Linux
 scripts/install.ps1 -Local target\release\cargo.exe  # Windows
 ```
 
-Uninstalling (`--uninstall` / `-Uninstall`) restores the rustup proxy, the
-original `rustup` `auto-self-update` setting, and removes the Cranelift
-component only if the installer was the one that added it — the machine is
-back to the official setup.
+The same script removes what it installed: `--uninstall` / `-Uninstall`
+restores the rustup proxy, the original `rustup` `auto-self-update` setting,
+and removes the Cranelift component only if the installer was the one that
+added it — the machine is back to the official setup. It is one script because
+uninstall has to undo exactly what install recorded (the binary it replaced,
+the guard, which rustup settings it touched), and that record lives next to
+the install in `.cargo-fork/`. A separate uninstaller would have to duplicate
+every one of those paths and flags and drift from the installer.
 
 ## Benchmarks
 
-### Measured on this machine
+### Measured on this machine (strictly controlled)
 
-Windows 11 (10.0.26300), 8 cores, 31.6 GB RAM, Rust 1.100.1 stable, stock
-cargo from the rustup proxy, builds written to an F: drive, no compiler cache.
-The workload is a synthetic workspace: 8 chained crates plus `anyhow`,
-`thiserror`, `serde`, `serde_json`, `regex`, `once_cell`, `rand` and `tokio`,
-built in three fresh git worktrees of the same commit, one after another. One
-run (`bench_local.py`); the first build includes fetching the crates.
+Environment: Windows 11 (10.0.26300), AMD Ryzen 7 9800X3D (8 cores), 31.6 GB
+RAM, Rust 1.100.1 stable (`rustc 1.100.1`), stock cargo 1.100.1 from the
+rustup proxy vs this fork (`cargo 1.102.0 (ae70de82f)`), builds on an NVMe F:
+drive, no compiler cache. The workload is a synthetic workspace: 8 chained
+crates plus `anyhow`, `thiserror`, `serde` (with `derive`), `serde_json`,
+`regex`, `once_cell`, `rand`, `tokio` — 34 packages in all — built in three
+fresh git worktrees of the same commit. The numbers below are from one
+invocation of `bench_strict.py` (three cycles; it prints the full JSON it
+also writes to its work directory); the control variables:
 
-| Worktree | Stock Cargo | Disk, all worktrees | This fork | Disk, all worktrees |
-|---|---:|---:|---:|---:|
-| 1 | 19.9 s | 0.61 GB | 4.0 s | 0.77 GB ¹ |
-| 2 | 6.6 s | 1.22 GB | 0.24 s | 0.77 GB ¹ |
-| 3 | 6.2 s | 1.83 GB | 0.24 s | 0.77 GB ¹ |
+- Each candidate gets its **own fresh repository, worktrees and `CARGO_HOME`**
+  per cycle; nothing is shared between them except a copy of the registry
+  cache, downloaded once beforehand, so **neither touches the network** and
+  neither downloads during the run (`CARGO_NET_OFFLINE=true`, a committed
+  `Cargo.lock`).
+- The order **alternates per cycle** (stock→fork, fork→stock, …), so system
+  warm-up favours neither.
+- Disk is counted **once per inode** across the project `target/` directories
+  **and** the shared `targets/` directory together: the fork's `target/`
+  holds hard links into the shared build, and counting both naively would
+  double the space.
 
-¹ 0.61 GB in the project's `target/` (hard links to the shared build) plus
-0.16 GB in the shared `targets/` directory; later worktrees add nothing.
-The first fork build was faster than the first stock build only because the
-crates were already in the shared registry cache from the stock run; cold
-downloads would add the same time to both.
+Per cycle, seconds for the three worktree builds:
 
-Editing `bench_4` (one of the chained workspace crates) and rebuilding in
-worktree 2, three edits, content changed each time:
+| Cycle | Stock builds (wt1, wt2, wt3) | Fork builds (wt1, wt2, wt3) |
+|---|---|---|
+| 1 (stock first) | 3.34 / 3.18 / 3.19 | 3.32 / 0.23 / 0.23 |
+| 2 (fork first) | 3.19 / 3.19 / 3.20 | 3.28 / 0.24 / 0.24 |
+| 3 (stock first) | 3.20 / 3.22 / 3.21 | 3.31 / 0.24 / 0.24 |
 
-| Step | Stock Cargo | This fork |
+Disk after all three worktrees, per cycle (identical across cycles):
+
+| | Stock | Fork |
 |---|---:|---:|
-| Edit + rebuild | 0.34–0.36 s | 0.48–0.52 s |
+| Project `target/` dirs | 0.57 GiB | 1.5 MiB (hard links) |
+| Shared `targets/` | — | 0.15 GiB |
+| **Total** | **0.57 GiB** | **0.15 GiB** |
 
-The fork is ~0.15 s slower per edit on this small workspace because every
-workspace unit lives in the shared build dir and is linked from there; the
-first edit after a worktree switch is the price of sharing.
+Stock Cargo recompiles all 34 packages in every worktree (≈3.2 s each, three
+times). The fork compiles everything once in its first worktree (3.3 s, the
+same as a stock build — sharing costs nothing on the first build) and the
+next two worktrees only link their binary (0.23 s), 4× faster per build and
+3.7× less disk.
+
+Reproduce it: `python -I bench_strict.py --stock <stock cargo> --fork <fork
+cargo> --work-dir F:/bench-strict` (the script is in this repository).
+
+Editing `bench_4` (midway in the chain) in worktree 2 and rebuilding, five
+edits with real content changes, then undoing:
+
+| Step | Stock | Fork |
+|---|---:|---:|
+| Edit + rebuild (median of 5) | 0.33 s | 0.51 s |
+| Undo + rebuild | 0.35 s | 0.27 s |
+
+On this small workspace the fork's edit is ~0.18 s slower: a workspace unit
+lives in the shared build dir and is linked from there, so an edit pays a
+link where stock Cargo reuses its local one. Undoing is faster on the fork
+(0.27 s vs 0.35 s) because the unmodified build is still there and shared.
+On larger workspaces the first worktree's 3.3 s build dwarfs both.
 
 ### Upstream numbers (huacnlee/cargo, 8-core Apple Silicon Mac, Rust 1.99)
 
@@ -286,8 +322,9 @@ reference — not measured on this machine:
 │   ├── bin/cargo/commands/        # clean, doctor, self-update, …
 │   └── context/mod.rs            # shared_targets_dir (build.gc.home / CARGO_SHARED_HOME)
 ├── crates/cargo-util-config/      # config schema, incl. [build.gc] keys
-├── install.sh / install.ps1       # published one-liners
+├── install.sh / install.ps1       # published one-liners (install and --uninstall)
 ├── scripts/                      # installers with --local support
+├── bench_strict.py               # the controlled benchmark behind the numbers above
 ├── docs/OPTIMIZATION-NOTES.zh.md # remaining optimization analysis (中文)
 ├── README.md / README.zh.md      # this file / 中文说明
 └── website/                      # https://zk3619.github.io/cargo/

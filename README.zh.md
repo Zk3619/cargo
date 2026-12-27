@@ -1,11 +1,8 @@
-# Zk3619/cargo
+# 共享构建目录并自动清理的 Cargo 分支
 
 <div align="center">
 
 **不用再删 `target` 了。**
-
-一个可以直接替换官方 Cargo 的分支：所有 git worktree、所有克隆、所有项目共用构建目录，
-体积自动收敛、从不从头编译。装好即可，无需配置。
 
 [安装](#安装) · [新增功能](#在-huacnleecargo-之上本-fork-新增了什么) · [配置](#配置) ·
 [脚本与-CI](#脚本与-ci) · [实测数据](#实测数据) · [English](README.md)
@@ -74,6 +71,10 @@ Cargo、重新灌满 `./target`。所以安装脚本会关闭 rustup 的自动 s
 （日志在 `~/.cargo/bin/.cargo-fork/guard.log`）。`--no-guard` 跳过守护；Windows 没有等价物，
 `rustup self update` 后重跑一次安装脚本即可。
 
+卸载用的是同一个脚本：`--uninstall`（Windows 为 `-Uninstall`）放回 rustup 代理并撤销其余改动——
+守护、`auto-self-update` 原值、仅当本次安装加过的 Cranelift 组件，以及 `.cargo-fork/` 记录；
+见[脚本与 CI](#脚本与-ci)。
+
 确认当前生效的是哪个 cargo：
 
 ```console
@@ -104,9 +105,11 @@ sh scripts/install.sh --dir ~/.cargo/bin                           # 换安装�
 sh scripts/install.sh --no-guard                                   # 不装守护进程
 ```
 
-卸载（`--uninstall` / `-Uninstall`）会还原 rustup 代理、恢复 `rustup` 的
-`auto-self-update` 原值，并且只在 Cranelift 组件是本安装脚本加的情况下才移除它——
-机器回到官方配置。
+同一个脚本负责卸载：`--uninstall` / `-Uninstall` 会还原 rustup 代理、恢复
+`rustup` 的 `auto-self-update` 原值，并且只在 Cranelift 组件是本安装脚本加的情况下才
+移除它——机器回到官方配置。安装和卸载放在一起，是因为卸载要撤销的正是安装记录下来的东西
+（替换前的二进制、守护、改过的 rustup 设置），记录就放在安装目录的 `.cargo-fork/` 里；
+拆成两个脚本就要把路径、参数、记录格式重写一遍，还会和安装脚本逐渐不一致。
 
 ## 改了什么
 
@@ -193,33 +196,56 @@ projects-max-size = "50 GiB"     # 所有其它项目构建目录合计上限；
 
 ## 实测数据
 
-### 本机实测
+### 本机实测（严格控制变量）
 
-Windows 11（10.0.26300）、8 核、31.6 GB 内存、Rust 1.100.1 stable、官方 cargo
-（rustup 代理）、构建目录放在 F: 盘、无编译器缓存。负载是一个合成 workspace：
-8 个串行依赖的 crate，加 `anyhow`、`thiserror`、`serde`、`serde_json`、`regex`、
-`once_cell`、`rand`、`tokio`；同一 commit 的 3 个全新 git worktree 依次构建。
-单次运行（`bench_local.py`），首次构建包含拉取依赖。
+环境：Windows 11（10.0.26300）、AMD Ryzen 7 9800X3D（8 核）、31.6 GB 内存、
+Rust 1.100.1 stable、官方 cargo 1.100.1（rustup 代理）对比本 fork
+（`cargo 1.102.0 (ae70de82f)`）、构建在 NVMe F: 盘、无编译器缓存。负载是一个合成
+workspace：8 个串行 crate，加 `anyhow`、`thiserror`、`serde`（带 `derive`）、
+`serde_json`、`regex`、`once_cell`、`rand`、`tokio`，共 34 个包；同一 commit 的 3 个
+全新 git worktree 依次构建。单次运行 `bench_strict.py`，三个循环；控制变量：
 
-| Worktree | 官方 Cargo | 磁盘（所有 worktree） | 本 fork | 磁盘（所有 worktree） |
-|---|---:|---:|---:|---:|
-| 1 | 19.9 s | 0.61 GB | 4.0 s | 0.77 GB ¹ |
-| 2 | 6.6 s | 1.22 GB | 0.24 s | 0.77 GB ¹ |
-| 3 | 6.2 s | 1.83 GB | 0.24 s | 0.77 GB ¹ |
+- 每个候选在每个循环里各有**独立的全新仓库、worktree 和 `CARGO_HOME`**；两者只
+  共享一份事先下载好的 registry 缓存副本，所以**都不联网、运行期间都不下载**
+  （`CARGO_NET_OFFLINE=true`，提交好的 `Cargo.lock`）。
+- 每个循环**交换先后顺序**（官方→fork、fork→官方、…），系统预热不会偏向任何一方。
+- 磁盘按 inode 只计一次，项目 `target/` 与共享 `targets/` **合起来**统计：fork 的
+  `target/` 里是指向共享构建的硬链接，分开统计会重复计算。
 
-¹ 0.61 GB 在项目 `target/`（到共享构建目录的硬链接），0.16 GB 在共享
-`targets/` 目录；后续 worktree 不再增加。本 fork 首次构建更快，只是因为依赖已在
-官方 cargo 那轮下载进共享 registry 缓存；冷启动下载对两边是一样的。
+每个循环三个 worktree 的构建耗时（秒）：
 
-在 worktree 2 里编辑 `bench_4`（串行链上的一个 workspace crate）再重建，三次都
-改内容：
+| 循环 | 官方（wt1、wt2、wt3） | 本 fork（wt1、wt2、wt3） |
+|---|---|---|
+| 1（官方先） | 3.34 / 3.18 / 3.19 | 3.32 / 0.23 / 0.23 |
+| 2（fork 先） | 3.19 / 3.19 / 3.20 | 3.28 / 0.24 / 0.24 |
+| 3（官方先） | 3.20 / 3.22 / 3.21 | 3.31 / 0.24 / 0.24 |
 
-| 步骤 | 官方 Cargo | 本 fork |
+三个 worktree 建完后的磁盘占用（各循环一致）：
+
+| | 官方 | 本 fork |
 |---|---:|---:|
-| 编辑 + 重建 | 0.34–0.36 s | 0.48–0.52 s |
+| 项目 `target/` 目录 | 0.57 GiB | 1.5 MiB（硬链接） |
+| 共享 `targets/` | — | 0.15 GiB |
+| **合计** | **0.57 GiB** | **0.15 GiB** |
 
-这个小 workspace 上本 fork 每次编辑慢约 0.15 s：workspace 的 unit 都在共享构建目录里，
-要从那里链接；切换 worktree 后的首次编辑是共享的代价。
+官方 Cargo 在每个 worktree 里把 34 个包全量重编（每次约 3.2 s，共三次）。本 fork 只在
+第一个 worktree 编一次（3.3 s，与官方单次构建持平——共享不增加首次构建成本），后两个
+worktree 只链接各自的二进制（0.23 s）：单次构建快 4 倍，磁盘省 3.7 倍。
+
+复现：`python -I bench_strict.py --stock <官方 cargo> --fork <本 fork cargo>
+--work-dir F:/bench-strict`（脚本就在本仓库里）。
+
+在 worktree 2 里编辑串行链中间的 `bench_4` 再重建：5 次真实改内容，最后撤销：
+
+| 步骤 | 官方 | 本 fork |
+|---|---:|---:|
+| 编辑 + 重建（5 次中位数） | 0.33 s | 0.51 s |
+| 撤销 + 重建 | 0.35 s | 0.27 s |
+
+这个小 workspace 上本 fork 每次编辑慢约 0.18 s：workspace unit 放在共享构建目录里，
+编辑后要从那里链接，而官方 Cargo 直接复用本地的；撤销反而更快（0.27 s 对 0.35 s），
+因为未修改的那份构建还在、可以直接共享。在更大的 workspace 上，第一个 worktree
+3.3 s 的构建远大于这 0.18 s 的差别。
 
 ### 上游数据（huacnlee/cargo，8 核 Apple Silicon Mac，Rust 1.99）
 
@@ -245,8 +271,9 @@ Windows 11（10.0.26300）、8 核、31.6 GB 内存、Rust 1.100.1 stable、官�
 │   ├── bin/cargo/commands/             # clean、doctor、self-update 等子命令
 │   └── context/mod.rs                  # shared_targets_dir（build.gc.home / CARGO_SHARED_HOME）
 ├── crates/cargo-util-config/           # 配置 schema，含 [build.gc] 全部键
-├── install.sh / install.ps1            # 发布用一行命令
+├── install.sh / install.ps1            # 发布用一行命令（安装与 --uninstall）
 ├── scripts/                            # 支持 --local 的安装脚本
+├── bench_strict.py                     # 上面实测数据用的控制变量基准
 ├── docs/OPTIMIZATION-NOTES.zh.md       # 剩余优化分析（中文）
 ├── README.md / README.zh.md            # 英文 / 中文说明
 └── website/                            # https://zk3619.github.io/cargo/
