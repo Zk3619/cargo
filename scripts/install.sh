@@ -78,10 +78,16 @@ if [ -n "$uninstall" ]; then
   [ -e "$backup" ] || [ -L "$backup" ] || die "没有可还原的文件：$backup 不存在。"
   if is_fork "$backup"; then die "$backup 是 Zk3619/cargo，不是原版；请从 https://rustup.rs 重装 rustup。"; fi
   remove_guard
+  # 把安装时改的 rustup 全局设置也恢复，回到官方配置：
+  # Cranelift 组件只删本脚本加的那种（原本已装的不动），auto-self-update 恢复原值。
+  if [ -f "$keep/cranelift-added" ] && command -v rustup >/dev/null; then
+    rustup component remove rustc-codegen-cranelift-preview --toolchain nightly >/dev/null 2>&1 || true
+  fi
   if [ -f "$keep/auto-self-update" ] && command -v rustup >/dev/null; then
     rustup set auto-self-update "$(cat "$keep/auto-self-update")" >/dev/null 2>&1 || true
   fi
   rm -rf "$keep"
+  rm -f "$(dirname "$destination")/.fork-update.log"
   mv -f "$backup" "$target"
   printf '已还原 %s\n' "$target"
   exit 0
@@ -223,10 +229,16 @@ if [ -n "$rustup_bits" ] && command -v rustup >/dev/null; then
   if rustup set auto-self-update disable >/dev/null 2>&1; then
     printf '%s\n' '已关闭 `rustup update` 里的自动 self-update（它会换回官方 cargo）；`rustup self update` 仍可手动执行。'
   fi
-  if rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+  # 只记录「本脚本加的」组件，卸载时只删它，不碰你原本已装的。
+  if rustup toolchain list 2>/dev/null | grep -q '^nightly' &&
+    ! rustup component list --toolchain nightly 2>/dev/null | grep -q '^rustc-codegen-cranelift-preview.*(installed)'
+  then
     printf '%s\n' '正在给 nightly 加装 Cranelift 后端…'
-    rustup component add rustc-codegen-cranelift-preview --toolchain nightly >/dev/null 2>&1 ||
+    if rustup component add rustc-codegen-cranelift-preview --toolchain nightly >/dev/null 2>&1; then
+      : > "$keep/cranelift-added"
+    else
       printf '%s\n' '这个 nightly 没有 Cranelift 组件；nightly 构建仍用 LLVM。'
+    fi
   fi
   [ -n "$guard" ] || printf '%s\n' '注意：`rustup self update` 会重装它的代理；之后重跑本脚本。'
 else

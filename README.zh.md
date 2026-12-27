@@ -1,4 +1,4 @@
-# Zk3619/cargo —— 跨平台、自清理、不删 `target` 的 Cargo 分支
+# Zk3619/cargo
 
 <div align="center">
 
@@ -104,6 +104,10 @@ sh scripts/install.sh --dir ~/.cargo/bin                           # 换安装�
 sh scripts/install.sh --no-guard                                   # 不装守护进程
 ```
 
+卸载（`--uninstall` / `-Uninstall`）会还原 rustup 代理、恢复 `rustup` 的
+`auto-self-update` 原值，并且只在 Cranelift 组件是本安装脚本加的情况下才移除它——
+机器回到官方配置。
+
 ## 改了什么
 
 - **每个项目一个构建目录。** 你的 crate 编到 `~/.cargo/targets/<name>-<hash>/`；hash 来自仓库的
@@ -189,10 +193,41 @@ projects-max-size = "50 GiB"     # 所有其它项目构建目录合计上限；
 
 ## 实测数据
 
-[nsh](https://github.com/longbridge/nsh)，一个 525 个 crate 的 workspace，8 核 Apple Silicon
-Mac、Rust 1.99 stable、无编译器缓存，同一个 commit 的 5 个全新 git worktree 依次构建：
+### 本机实测
 
-| Worktree | Cargo | 磁盘（所有 worktree） | 本 fork | 磁盘（所有 worktree） |
+Windows 11（10.0.26300）、8 核、31.6 GB 内存、Rust 1.100.1 stable、官方 cargo
+（rustup 代理）、构建目录放在 F: 盘、无编译器缓存。负载是一个合成 workspace：
+8 个串行依赖的 crate，加 `anyhow`、`thiserror`、`serde`、`serde_json`、`regex`、
+`once_cell`、`rand`、`tokio`；同一 commit 的 3 个全新 git worktree 依次构建。
+单次运行（`bench_local.py`），首次构建包含拉取依赖。
+
+| Worktree | 官方 Cargo | 磁盘（所有 worktree） | 本 fork | 磁盘（所有 worktree） |
+|---|---:|---:|---:|---:|
+| 1 | 19.9 s | 0.61 GB | 4.0 s | 0.77 GB ¹ |
+| 2 | 6.6 s | 1.22 GB | 0.24 s | 0.77 GB ¹ |
+| 3 | 6.2 s | 1.83 GB | 0.24 s | 0.77 GB ¹ |
+
+¹ 0.61 GB 在项目 `target/`（到共享构建目录的硬链接），0.16 GB 在共享
+`targets/` 目录；后续 worktree 不再增加。本 fork 首次构建更快，只是因为依赖已在
+官方 cargo 那轮下载进共享 registry 缓存；冷启动下载对两边是一样的。
+
+在 worktree 2 里编辑 `bench_4`（串行链上的一个 workspace crate）再重建，三次都
+改内容：
+
+| 步骤 | 官方 Cargo | 本 fork |
+|---|---:|---:|
+| 编辑 + 重建 | 0.34–0.36 s | 0.48–0.52 s |
+
+这个小 workspace 上本 fork 每次编辑慢约 0.15 s：workspace 的 unit 都在共享构建目录里，
+要从那里链接；切换 worktree 后的首次编辑是共享的代价。
+
+### 上游数据（huacnlee/cargo，8 核 Apple Silicon Mac，Rust 1.99）
+
+以下数据由 [huacnlee/cargo](https://github.com/huacnlee/cargo) 在
+[nsh](https://github.com/longbridge/nsh)（525 个 crate）上发布，仅作参考——
+**不是本机实测**：
+
+| Worktree（nsh） | Cargo | 磁盘 | 本 fork | 磁盘 |
 |---|---:|---:|---:|---:|
 | 1 | 111.4 s | 6.7 GB | 77.2 s | 3.7 GB |
 | 2 | 106.4 s | 13.4 GB | 5.1 s | 4.0 GB |
@@ -200,59 +235,6 @@ Mac、Rust 1.99 stable、无编译器缓存，同一个 commit 的 5 个全新 g
 | 4 | 93.8 s | 26.9 GB | 4.8 s | 4.8 GB |
 | 5 | 87.6 s | 33.6 GB | 4.8 s | 5.1 GB |
 | **合计** | **8.5 min** | **33.6 GB** | **1.6 min** | **5.1 GB** |
-
-Cargo 在每个 worktree 里把一切都重编一遍；本 fork 只编一次：依赖是共享的，你自己那些文件没变的
-crate 也是共享的，所以后面的 worktree 只链接自己的二进制。
-
-在两 worktree 之间编辑和撤销（三次运行取中位数）：
-
-| 步骤 | Cargo | 本 fork | Cargo + nightly | 本 fork + nightly ¹ |
-|---|---:|---:|---:|---:|
-| 改一个核心 crate | 9.1 s | 9.7 s | 10.4 s | 9.2 s |
-| 再改一次 | 8.7 s | 9.8 s | 11.8 s | 9.4 s |
-| 撤销改动 | 8.8 s | 3.4 s | 10.4 s | 3.2 s |
-| 两个 worktree 的磁盘 | 14 GB | 5.6 GB | 14 GB | 4.3 GB |
-
-¹ 本地 crate 用 Cranelift；Cargo 用 LLVM。
-
-### 跨项目
-
-同一台机器上依次 release 构建 Cargo 1.99.0 和本 fork：先 nsh，再
-[mado](https://github.com/longbridge/mado)（330 个 crate 的独立仓库），然后从空构建目录再编一次 mado：
-
-| 构建 | Cargo | 本 fork |
-|---|---:|---:|
-| nsh 首次 | 207.9 s | 206.7 s |
-| nsh 之后编 mado | 513.8 s | 379.2 s |
-| 空构建目录再编 mado | 513.8 s ¹ | 16.2 s |
-| nsh + mado 之后的磁盘 | 10.3 GB | 4.9 GB |
-
-¹ Cargo 把 330 个 crate 全量重编；本 fork 只编 2 个，其余从 `~/.cargo/targets/shared-deps/` 取。
-
-本 fork 的 4.9 GB 是两项目录（2.3 GB 和 0.4 GB）加共享依赖（2.2 GB）。
-
-### 本机实测（Windows 11、8 核、31 GB 内存）
-
-同一 workspace、同一 commit 的 3 个 worktree：
-
-| | 标准 cargo | 本 fork |
-|---|---:|---:|
-| 第 2 个 worktree 构建 | 全量重编（约 3.4 s 量级） | **约 1 s** |
-| 项目 `target/` | 每个 139 MB | 首个 6.8 MB，其余几乎为 0 |
-| 共享依赖目录 | 无 | 91 MB（91 MB 里 82 MB 是 shared-deps） |
-
-大 crate（cargo 自身）真实编辑 + 重建：
-
-| 工具链 | 耗时 |
-|---|---:|
-| 官方 cargo + stable LLVM | 3.42–3.55 s |
-| 本 fork + stable LLVM | 3.60–3.62 s |
-| 本 fork + nightly（自动 Cranelift） | **3.27–3.29 s** |
-
-前端（类型检查 + 借用检查）的固定成本约 2.3 s，`-Zthreads` 对它的影响在 0–2% 以内——这也是
-为什么没有去 fork rustc 的原因。
-
-> 注意：本 fork 按**文件内容**判断变更，`touch` 一下不算改动。
 
 ## 仓库结构
 
@@ -296,18 +278,15 @@ cargo build --release --bin cargo
 
 ## 致谢
 
-本 fork 完全建立在别人的工作之上：
+本项目基本是别人的工作加一点改动：
 
-- [**rust-lang/cargo**](https://github.com/rust-lang/cargo) —— Cargo 团队与每一位贡献者，
-  提供了 Cargo 本身和它庞大的测试套件。本仓库持续跟进它，默认行为保持不变。
-- [**huacnlee/cargo**](https://github.com/huacnlee/cargo) —— 本 fork 的基础：按仓库 remote
-  分键的每项目构建目录、整机 `shared-deps` 缓存、按内容分键的 workspace unit、细粒度锁，以及
-  让 worktree 共享增量缓存的 `-Zremap-cwd-prefix` 技巧。
-- [**longbridge**](https://github.com/longbridge) —— 上面的基准来自
-  [nsh](https://github.com/longbridge/nsh) 与 [mado](https://github.com/longbridge/mado)，
-  也是这套优化的真实工作负载来源。
-- [**Disktree**](https://huacnlee.github.io/disktree/) —— 文末截图的磁盘可视化工具。
-- 整个 Rust 构建工具生态：`clap`、`walkdir`、`filetime`、`windows-sys` 以及 Cargo 依赖的众多 crate。
+- **[rust-lang/cargo](https://github.com/rust-lang/cargo)** —— Cargo 团队与
+  每一位贡献者：Cargo 本身、它的测试套件，以及本 fork 默认保持不变的全部行为。
+  本仓库持续跟进它。
+- **[huacnlee/cargo](https://github.com/huacnlee/cargo)** —— 本 fork 的基础：
+  按仓库 remote 分键的每项目共享构建目录、整机 `shared-deps` 缓存、按内容分键的
+  workspace unit、细粒度锁，以及让 worktree 共享增量缓存的 `-Zremap-cwd-prefix`
+  技巧。
 
 ## 许可
 
@@ -330,6 +309,5 @@ cargo build --release --bin cargo
 
 连续五天不清理 `target`、磁盘也没满：这台机器上全部 Rust 构建产物共 41.7 GB。
 
-背景：[为什么做这个](https://zk3619.github.io/cargo/why/)。
+背景：[为什么做这个](https://zk3619.github.io/cargo/why/)（上游作者的文章）。
 
-**如果它帮到了你，欢迎[赞助上游作者](https://github.com/sponsors/huacnlee)。**

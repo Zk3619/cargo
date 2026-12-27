@@ -12,9 +12,38 @@ $ProgressPreference = 'SilentlyContinue'
 if ($env:OS -ne 'Windows_NT') { throw 'This installer requires Windows. Use install.sh on macOS or Linux.' }
 $target = Join-Path $InstallDir 'cargo.exe'
 $backup = Join-Path $InstallDir 'cargo.rustup.exe'
+# What the install changed in rustup's own settings, so -Uninstall can undo it:
+# the auto-self-update value it replaced, and whether it added Cranelift.
+$keep = Join-Path $InstallDir '.cargo-fork'
 # Reads the file instead of running it: older builds recurse when run as rustup.
 function Test-ForkCargo([string]$Path) {
     [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Path)).Contains('Zk3619/cargo')
+}
+$rustupSettings = Join-Path (if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }) 'settings.toml'
+# Records what the install is about to change in rustup's settings, once.
+function Save-RustupState {
+    New-Item -ItemType Directory -Path $keep -Force | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $keep 'auto-self-update')) -and (Test-Path -LiteralPath $rustupSettings)) {
+        $previous = 'enable'
+        $line = Select-String -LiteralPath $rustupSettings -Pattern '^\s*auto_self_update\s*=\s*"([^"]+)"' | Select-Object -First 1
+        if ($line) { $previous = $line.Matches[0].Groups[1].Value }
+        Set-Content -LiteralPath (Join-Path $keep 'auto-self-update') -Value $previous
+    }
+}
+# Puts rustup back to its official setup: the auto-self-update value the
+# install replaced, and Cranelift only if the install added it.
+function Restore-RustupState {
+    if (-not (Test-Path -LiteralPath $keep)) { return }
+    $rustupCommand = Get-Command rustup -ErrorAction SilentlyContinue
+    if ($rustupCommand -and -not (Test-ForkCargo $rustupCommand.Source)) {
+        $ErrorActionPreference = 'Continue'
+        if (Test-Path -LiteralPath (Join-Path $keep 'cranelift-added')) {
+            rustup component remove rustc-codegen-cranelift-preview --toolchain nightly *> $null
+        }
+        $previous = Get-Content -LiteralPath (Join-Path $keep 'auto-self-update') -ErrorAction SilentlyContinue
+        if ($previous) { rustup set auto-self-update $previous.Trim() *> $null }
+    }
+    Remove-Item -LiteralPath $keep -Recurse -Force -ErrorAction SilentlyContinue
 }
 # Earlier versions of this script overwrote rustup.exe with this cargo, which
 # breaks rustup and every proxy. Puts the real one back.
@@ -34,6 +63,8 @@ if ($Uninstall) {
     if (-not (Test-Path -LiteralPath $backup)) { throw "Nothing to restore: $backup does not exist." }
     if (Test-ForkCargo $backup) { throw "$backup is Zk3619/cargo, not the original; reinstall rustup from https://rustup.rs." }
     Restore-Rustup
+    Restore-RustupState
+    Remove-Item -LiteralPath (Join-Path (Split-Path $InstallDir) '.fork-update.log') -Force -ErrorAction SilentlyContinue
     Move-Item -LiteralPath $backup -Destination $target -Force
     Write-Host "Restored $target"
     return
@@ -94,14 +125,17 @@ try {
     # `Stop` the first log line would abort the script.
     $ErrorActionPreference = 'Continue'
     $rustupCommand = Get-Command rustup -ErrorAction SilentlyContinue
-    if ($rustupCommand -and -not (Test-ForkCargo $rustupCommand.Source) -and (rustup toolchain list | Select-String '^nightly')) {
+    if ($rustupCommand -and -not (Test-ForkCargo $rustupCommand.Source) -and (rustup toolchain list | Select-String '^nightly') -and
+        -not (rustup component list --toolchain nightly | Select-String '^rustc-codegen-cranelift-preview.*\(installed\)')) {
         Write-Host 'Adding the Cranelift backend to the nightly toolchain...'
         rustup component add rustc-codegen-cranelift-preview --toolchain nightly *> $null
         if ($LASTEXITCODE -ne 0) { Write-Host 'Cranelift is not available for this nightly; nightly builds use LLVM.' }
+        else { New-Item -ItemType File -Path (Join-Path $keep 'cranelift-added') -Force | Out-Null }
     }
     # `rustup update` updates rustup itself first, and that puts its proxy
     # back in place of this cargo.
     if ($rustupCommand -and -not (Test-ForkCargo $rustupCommand.Source)) {
+        Save-RustupState
         rustup set auto-self-update disable *> $null
         if ($LASTEXITCODE -eq 0) { Write-Host 'Turned off rustup self-update in `rustup update` (it would put the stock cargo back); run `rustup self update` to update rustup.' }
     }

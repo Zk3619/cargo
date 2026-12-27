@@ -63,12 +63,22 @@ if [ -n "$uninstall" ]; then
   if is_fork "$backup"; then die "$backup is Zk3619/cargo, not the original; reinstall rustup from https://rustup.rs."; fi
   # First, or the guard would put this cargo back.
   remove_guard
+  # Undo what the install changed outside $destination, so rustup is back to
+  # its official setup: the Cranelift component only if this script added it,
+  # and the auto-self-update setting it replaced.
+  if [ -f "$keep/cranelift-added" ] && command -v rustup >/dev/null; then
+    rustup component remove rustc-codegen-cranelift-preview --toolchain nightly >/dev/null 2>&1 || true
+  fi
   if [ -f "$keep/auto-self-update" ] && command -v rustup >/dev/null; then
     rustup set auto-self-update "$(cat "$keep/auto-self-update")" >/dev/null 2>&1 || true
   fi
   rm -rf "$keep"
+  rm -f "$(dirname "$destination")/.fork-update.log"
   mv -f "$backup" "$target"
   printf 'Restored %s\n' "$target"
+  if command -v cargo >/dev/null; then
+    printf 'Now running %s\n' "$(cargo --version 2>/dev/null || echo 'cargo (rustup proxy)')"
+  fi
   exit 0
 fi
 
@@ -203,10 +213,15 @@ if command -v rustup >/dev/null; then
     printf '%s\n' 'Turned off rustup self-update in `rustup update` (it would put the stock cargo back); run `rustup self update` to update rustup.'
   fi
   # Nightly builds use Cranelift for local crates; it ships as a component.
-  if rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+  if rustup toolchain list 2>/dev/null | grep -q '^nightly' &&
+    ! rustup component list --toolchain nightly 2>/dev/null | grep -q '^rustc-codegen-cranelift-preview.*(installed)'
+  then
     printf '%s\n' 'Adding the Cranelift backend to the nightly toolchain…'
-    rustup component add rustc-codegen-cranelift-preview --toolchain nightly >/dev/null 2>&1 ||
+    if rustup component add rustc-codegen-cranelift-preview --toolchain nightly >/dev/null 2>&1; then
+      : > "$keep/cranelift-added"
+    else
       printf '%s\n' 'Cranelift is not available for this nightly; nightly builds use LLVM.'
+    fi
   fi
   [ -n "$guard" ] || printf '%s\n' 'Note: `rustup self update` reinstalls its proxies; rerun this script afterwards.'
 else

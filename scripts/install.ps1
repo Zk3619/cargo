@@ -24,6 +24,10 @@ $ProgressPreference = 'SilentlyContinue'
 $repo = if ($env:CARGO_FORK_REPO) { $env:CARGO_FORK_REPO } else { 'https://github.com/Zk3619/cargo' }
 $target = Join-Path $Dir 'cargo.exe'
 $backup = Join-Path $Dir 'cargo.rustup.exe'
+# What the install changed in rustup's own settings, so -Uninstall can undo it:
+# the auto-self-update value it replaced, and whether it added Cranelift.
+$keep = Join-Path $Dir '.cargo-fork'
+$rustupSettings = Join-Path (if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }) 'settings.toml'
 
 function Test-ForkCargo([string]$Path) {
     [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Path)).Contains('Zk3619/cargo')
@@ -42,10 +46,38 @@ function Restore-Rustup {
     }
 }
 
+# Records what the install is about to change in rustup's settings, once.
+function Save-RustupState {
+    New-Item -ItemType Directory -Path $keep -Force | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $keep 'auto-self-update')) -and (Test-Path -LiteralPath $rustupSettings)) {
+        $previous = 'enable'
+        $line = Select-String -LiteralPath $rustupSettings -Pattern '^\s*auto_self_update\s*=\s*"([^"]+)"' | Select-Object -First 1
+        if ($line) { $previous = $line.Matches[0].Groups[1].Value }
+        Set-Content -LiteralPath (Join-Path $keep 'auto-self-update') -Value $previous
+    }
+}
+# Puts rustup back to its official setup: the auto-self-update value the
+# install replaced, and Cranelift only if the install added it.
+function Restore-RustupState {
+    if (-not (Test-Path -LiteralPath $keep)) { return }
+    $rustupCommand = Get-Command rustup -ErrorAction SilentlyContinue
+    if ($rustupCommand -and -not (Test-ForkCargo $rustupCommand.Source)) {
+        $ErrorActionPreference = 'Continue'
+        if (Test-Path -LiteralPath (Join-Path $keep 'cranelift-added')) {
+            rustup component remove rustc-codegen-cranelift-preview --toolchain nightly *> $null
+        }
+        $previous = Get-Content -LiteralPath (Join-Path $keep 'auto-self-update') -ErrorAction SilentlyContinue
+        if ($previous) { rustup set auto-self-update $previous.Trim() *> $null }
+    }
+    Remove-Item -LiteralPath $keep -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 if ($Uninstall) {
     if (-not (Test-Path -LiteralPath $backup)) { Write-Error "Nothing to restore: $backup does not exist." }
     if (Test-ForkCargo $backup) { Write-Error "$backup is Zk3619/cargo, not the original; reinstall rustup from https://rustup.rs." }
     Restore-Rustup
+    Restore-RustupState
+    Remove-Item -LiteralPath (Join-Path (Split-Path $Dir) '.fork-update.log') -Force -ErrorAction SilentlyContinue
     Move-Item -LiteralPath $backup -Destination $target -Force
     Write-Host "Restored $target"
     return
@@ -121,12 +153,16 @@ if (-not $NoGuard) {
     $rustupCommand = Get-Command rustup -ErrorAction SilentlyContinue
     if ($rustupCommand -and -not (Test-ForkCargo $rustupCommand.Source)) {
         $ErrorActionPreference = 'Continue'
+        Save-RustupState
         rustup set auto-self-update disable *> $null
         if ($LASTEXITCODE -eq 0) { Write-Host 'Turned off rustup self-update in `rustup update` (it would put the stock cargo back); run `rustup self update` to update rustup.' }
-        if (rustup toolchain list | Select-String '^nightly') {
+        # Only an install that adds the component removes it again.
+        if ((rustup toolchain list | Select-String '^nightly') -and
+            -not (rustup component list --toolchain nightly | Select-String '^rustc-codegen-cranelift-preview.*\(installed\)')) {
             Write-Host 'Adding the Cranelift backend to the nightly toolchain...'
             rustup component add rustc-codegen-cranelift-preview --toolchain nightly *> $null
             if ($LASTEXITCODE -ne 0) { Write-Host 'Cranelift is not available for this nightly; nightly builds use LLVM.' }
+            else { New-Item -ItemType File -Path (Join-Path $keep 'cranelift-added') -Force | Out-Null }
         }
         Write-Host 'Note: `rustup self update` reinstalls its proxies; rerun this script afterwards.'
     }

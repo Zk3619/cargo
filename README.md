@@ -1,4 +1,4 @@
-# Zk3619/cargo — a Cargo fork for fast, self-cleaning, cross-platform builds
+# Zk3619/cargo
 
 <div align="center">
 
@@ -219,17 +219,56 @@ Build this fork locally:
 git clone https://github.com/Zk3619/cargo.git
 cd cargo
 cargo build --release   # target/release/cargo
-scripts/install.sh --local target/release/cargo   # macOS/Linux
+scripts/install.sh --local target/release/cargo      # macOS/Linux
 scripts/install.ps1 -Local target\release\cargo.exe  # Windows
 ```
 
+Uninstalling (`--uninstall` / `-Uninstall`) restores the rustup proxy, the
+original `rustup` `auto-self-update` setting, and removes the Cranelift
+component only if the installer was the one that added it — the machine is
+back to the official setup.
+
 ## Benchmarks
 
-[nsh](https://github.com/longbridge/nsh), a 525-crate workspace, dev build of
-one binary on an 8-core Apple Silicon Mac, Rust 1.99 stable, no compiler cache.
-Five fresh git worktrees of the same commit, built one after another:
+### Measured on this machine
 
-| Worktree | Cargo | Disk, all worktrees | This fork | Disk, all worktrees |
+Windows 11 (10.0.26300), 8 cores, 31.6 GB RAM, Rust 1.100.1 stable, stock
+cargo from the rustup proxy, builds written to an F: drive, no compiler cache.
+The workload is a synthetic workspace: 8 chained crates plus `anyhow`,
+`thiserror`, `serde`, `serde_json`, `regex`, `once_cell`, `rand` and `tokio`,
+built in three fresh git worktrees of the same commit, one after another. One
+run (`bench_local.py`); the first build includes fetching the crates.
+
+| Worktree | Stock Cargo | Disk, all worktrees | This fork | Disk, all worktrees |
+|---|---:|---:|---:|---:|
+| 1 | 19.9 s | 0.61 GB | 4.0 s | 0.77 GB ¹ |
+| 2 | 6.6 s | 1.22 GB | 0.24 s | 0.77 GB ¹ |
+| 3 | 6.2 s | 1.83 GB | 0.24 s | 0.77 GB ¹ |
+
+¹ 0.61 GB in the project's `target/` (hard links to the shared build) plus
+0.16 GB in the shared `targets/` directory; later worktrees add nothing.
+The first fork build was faster than the first stock build only because the
+crates were already in the shared registry cache from the stock run; cold
+downloads would add the same time to both.
+
+Editing `bench_4` (one of the chained workspace crates) and rebuilding in
+worktree 2, three edits, content changed each time:
+
+| Step | Stock Cargo | This fork |
+|---|---:|---:|
+| Edit + rebuild | 0.34–0.36 s | 0.48–0.52 s |
+
+The fork is ~0.15 s slower per edit on this small workspace because every
+workspace unit lives in the shared build dir and is linked from there; the
+first edit after a worktree switch is the price of sharing.
+
+### Upstream numbers (huacnlee/cargo, 8-core Apple Silicon Mac, Rust 1.99)
+
+Published by [huacnlee/cargo](https://github.com/huacnlee/cargo) on
+[nsh](https://github.com/longbridge/nsh) (525 crates), reproduced here for
+reference — not measured on this machine:
+
+| Worktree (nsh) | Cargo | Disk | This fork | Disk |
 |---|---:|---:|---:|---:|
 | 1 | 111.4 s | 6.7 GB | 77.2 s | 3.7 GB |
 | 2 | 106.4 s | 13.4 GB | 5.1 s | 4.0 GB |
@@ -237,40 +276,6 @@ Five fresh git worktrees of the same commit, built one after another:
 | 4 | 93.8 s | 26.9 GB | 4.8 s | 4.8 GB |
 | 5 | 87.6 s | 33.6 GB | 4.8 s | 5.1 GB |
 | **Total** | **8.5 min** | **33.6 GB** | **1.6 min** | **5.1 GB** |
-
-Cargo compiles everything again in each worktree. The fork compiles it once:
-dependencies are shared, and so are your crates when their files are the same,
-so each later worktree only links its binary.
-
-Editing and undoing in the second of two worktrees, median of three runs:
-
-| Step | Cargo | This fork | Cargo, nightly | This fork, nightly ¹ |
-|---|---:|---:|---:|---:|
-| Edit a core crate | 9.1 s | 9.7 s | 10.4 s | 9.2 s |
-| Edit it again | 8.7 s | 9.8 s | 11.8 s | 9.4 s |
-| Undo the edit | 8.8 s | 3.4 s | 10.4 s | 3.2 s |
-| Disk, both worktrees | 14 GB | 5.6 GB | 14 GB | 4.3 GB |
-
-¹ Cranelift for your crates; Cargo uses LLVM.
-
-### Across projects
-
-Release builds of Cargo 1.99.0 and this fork, run one after another on the same
-machine: nsh, then [mado](https://github.com/longbridge/mado) (a 330-crate app
-in its own repository), then mado again from an empty build directory:
-
-| Build | Cargo | This fork |
-|---|---:|---:|
-| nsh, first build | 207.9 s | 206.7 s |
-| mado, first build after nsh | 513.8 s | 379.2 s |
-| mado again, empty build directory | 513.8 s ¹ | 16.2 s |
-| Disk after nsh and mado | 10.3 GB | 4.9 GB |
-
-¹ Cargo compiles all 330 crates again, as in its first build; the fork compiles
-2 and takes the rest from `~/.cargo/targets/shared-deps/`.
-
-The fork's 4.9 GB is both project directories (2.3 GB and 0.4 GB) plus the
-shared dependencies (2.2 GB).
 
 ## Repository layout
 
@@ -290,23 +295,16 @@ shared dependencies (2.2 GB).
 
 ## Acknowledgements
 
-This fork stands entirely on the work of others:
+This fork is other people's work with a few additions:
 
-- [**rust-lang/cargo**](https://github.com/rust-lang/cargo) — the Cargo team
-  and every contributor, for Cargo itself and its extensive test suite. This
-  repository tracks it and carries all of its behaviour unchanged by default.
-- [**huacnlee/cargo**](https://github.com/huacnlee/cargo) — the shared, self-GC-ing
-  build directory this fork builds on: one build dir per project keyed by the
-  repository remote, the machine-wide `shared-deps` cache, content-keyed
-  workspace units, fine-grained locking and the `-Zremap-cwd-prefix` trick for
-  worktree-shared incremental caches.
-- [**longbridge**](https://github.com/longbridge) — for [nsh](https://github.com/longbridge/nsh)
-  and [mado](https://github.com/longbridge/mado), the benchmarks above, and the
-  real-world workloads that motivated this work.
-- [**Disktree**](https://huacnlee.github.io/disktree/) — the disk-space
-  visualisation in the screenshot below.
-- The wider Rust build-tools ecosystem: `clap`, `walkdir`, `filetime`,
-  `windows-sys` and the many crates Cargo depends on.
+- **[rust-lang/cargo](https://github.com/rust-lang/cargo)** — the Cargo team
+  and every contributor: Cargo itself, its test suite, and the behaviour this
+  fork keeps unchanged by default. This repository tracks it.
+- **[huacnlee/cargo](https://github.com/huacnlee/cargo)** — the shared,
+  self-collecting build directory this fork builds on: one build dir per
+  project keyed by the repository remote, the machine-wide `shared-deps`
+  cache, content-keyed workspace units, fine-grained locking, and the
+  `-Zremap-cwd-prefix` trick that lets worktrees share incremental caches.
 
 ## License
 
@@ -326,9 +324,8 @@ notices are in [LICENSE-THIRD-PARTY](LICENSE-THIRD-PARTY).
 Five days straight on a Linux and a macOS machine, with no `target` cleaned and no full disk.
 All Rust build output on that machine is 41.7 GB.
 
-Background: [why this exists](https://zk3619.github.io/cargo/why/) · posts on X.
+Background: [why this exists](https://zk3619.github.io/cargo/why/) (upstream author's write-up).
 
-**If this helps you, please [sponsor the upstream author](https://github.com/sponsors/huacnlee).**
 
 ---
 
