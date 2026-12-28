@@ -9,13 +9,13 @@ test('English and Chinese routes keep correct language and metadata', async ({ p
   await page.goto('./');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('h1')).toHaveText('A Rust Cargo that keeps target small on its own');
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://huacnlee.github.io/cargo/');
-  await expect(page.locator('link[hreflang="zh-CN"]')).toHaveAttribute('href', 'https://huacnlee.github.io/cargo/zh-CN/');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://zk3619.github.io/cargo/');
+  await expect(page.locator('link[hreflang="zh-CN"]')).toHaveAttribute('href', 'https://zk3619.github.io/cargo/zh-CN/');
 
   await page.goto('./zh-CN/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.locator('h1')).toHaveText('自动控制 target 大小的 Rust Cargo');
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://huacnlee.github.io/cargo/zh-CN/');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://zk3619.github.io/cargo/zh-CN/');
   expect(errors).toEqual([]);
 });
 
@@ -49,7 +49,7 @@ test('language menu handles keyboard selection, escape and outside click', async
 });
 
 // Every installed cargo and every published install command depends on these URLs.
-for (const [file, marker] of [['install.sh', '#!'], ['install.ps1', 'huacnlee']]) {
+for (const [file, marker] of [['install.sh', '#!'], ['install.ps1', 'Zk3619/cargo']]) {
   test(`${file} stays served at its published URL`, async ({ page }) => {
     const response = await page.request.get(`/cargo/${file}`);
     expect(response.ok()).toBe(true);
@@ -62,12 +62,12 @@ test('tabs copy only the active install command', async ({ page, context }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Copy command' }).click();
   await expect(page.getByRole('status')).toHaveText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('curl -fsSL https://zk3619.github.io/cargo/install.sh | sh');
   await page.getByRole('tab', { name: 'macOS and Linux' }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Windows' })).toBeFocused();
   await page.getByRole('button', { name: 'Copy command' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('irm https://huacnlee.github.io/cargo/install.ps1 | iex');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('irm https://zk3619.github.io/cargo/install.ps1 | iex');
 });
 
 test('the theme persists across reload and language', async ({ page }) => {
