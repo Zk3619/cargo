@@ -46,7 +46,7 @@ export const copy = {
     nav: { sponsor: 'Sponsor me', why: 'Why', source: 'Source', releases: 'Releases', language: 'Language', theme: 'Theme', main: 'Main navigation' },
     label: "Drop-in replacement for Rust's Cargo",
     title: 'A Rust Cargo that keeps <code>target</code> small on its own',
-    lead: 'huacnlee/cargo is a fork of Cargo, the Rust build tool. Install it and it replaces your <code>cargo</code>, with nothing to configure. Git worktrees and projects share build output that stays under a size limit on its own, so you can run as many AI agents as you like, stop deleting <code>target</code>, and stop rebuilding from scratch.',
+    lead: 'Zk3619/cargo is a fork of Cargo, the Rust build tool. Install it and it replaces your <code>cargo</code>, with nothing to configure. Git worktrees and projects share build output that stays under a size limit on its own, so you can run as many AI agents as you like, stop deleting <code>target</code>, and stop rebuilding from scratch.',
     platform: 'Platform', unix: 'macOS and Linux', windows: 'Windows',
     copyCommand: 'Copy command', copied: 'Copied', copyFailed: 'Copy failed. Select the command and copy it.',
     installNote: 'Installs over <code>~/.cargo/bin/cargo</code> and keeps the rustup proxy as <code>cargo.rustup</code>. <code>cargo +nightly</code> and <code>rust-toolchain.toml</code> keep working. Run the script with <code>--uninstall</code> to put the proxy back.',
@@ -129,7 +129,7 @@ export const copy = {
     moreProjects: 'More projects',
 
     why: {
-      description: 'The background of huacnlee/cargo: why I changed Cargo itself to end the target directory problem, and how it is designed.',
+      description: 'The background of Zk3619/cargo: why I changed Cargo itself to end the target directory problem, and how it is designed.',
       before: [
         'Rust is one of the most valuable languages of the AI era: its performance and stability let the apps I build reach users at a very high quality. But compile times and the size of <code>target</code> have troubled me for as long as I have used it.',
         'In the AI era, disk use is a serious problem, and with many worktrees it became my biggest headache. I bought a 2 TB drive for it and that still was not enough, so it got in my way every day. I kept looking for tools and tried kache, mdx and others, but none of them really solved it.',
@@ -152,7 +152,7 @@ export const copy = {
     nav: { sponsor: '赞助作者', why: '背景', source: '源码', releases: '版本', language: '语言', theme: '主题', main: '主导航' },
     label: 'Rust Cargo 的直接替代品',
     title: '自动控制 <code>target</code> 大小的 Rust Cargo',
-    lead: 'huacnlee/cargo 是 Rust 构建工具 Cargo 的分支。安装后直接替换你的 <code>cargo</code>，不需要任何配置。git worktree 和项目之间共享构建产物，并自动控制在大小限制之内，所以尽管开 AI Agent，不用再删 <code>target</code>，也不会再从头编译。',
+    lead: 'Zk3619/cargo 是 Rust 构建工具 Cargo 的分支。安装后直接替换你的 <code>cargo</code>，不需要任何配置。git worktree 和项目之间共享构建产物，并自动控制在大小限制之内，所以尽管开 AI Agent，不用再删 <code>target</code>，也不会再从头编译。',
     platform: '平台', unix: 'macOS 和 Linux', windows: 'Windows',
     copyCommand: '复制命令', copied: '已复制', copyFailed: '复制失败，请手动选中命令复制。',
     installNote: '安装时会覆盖 <code>~/.cargo/bin/cargo</code>，并把 rustup 代理保留为 <code>cargo.rustup</code>。<code>cargo +nightly</code> 和 <code>rust-toolchain.toml</code> 照常可用。用 <code>--uninstall</code> 运行脚本可以恢复代理。',
@@ -235,7 +235,7 @@ export const copy = {
     moreProjects: '更多项目',
 
     why: {
-      description: 'huacnlee/cargo 的项目背景：为什么我直接改造 Cargo 来解决 target 目录的问题，以及它的设计思路。',
+      description: 'Zk3619/cargo 的项目背景：为什么我直接改造 Cargo 来解决 target 目录的问题，以及它的设计思路。',
       before: [
         '我认为 Rust 是当前 AI 时代非常有价值的编程语言：它有很好的性能和稳定性，能让我们做出的应用以很高的质量交付给用户。但 Rust 的编译速度和 <code>target</code> 目录占用，一直非常困扰我。',
         '<code>target</code> 占用磁盘是当下 AI 时代非常严峻的问题，尤其在多个 worktree 上开发时，它已经是最让人头疼的事情。我为此买了 2T 的硬盘都还不够，每天都受这件事困扰。我不断寻找各类工具，kache、mdx 等都试过，但都没有真正解决我的问题。',

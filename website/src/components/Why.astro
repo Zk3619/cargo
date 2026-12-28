@@ -13,7 +13,7 @@ const root = language === 'en' ? '' : 'zh-CN/';
 const postTime = (id: string) => new Date(Number((BigInt(id) >> 22n) + 1288834974657n));
 const formatDate = new Intl.DateTimeFormat(language, { timeZone: 'Asia/Shanghai', month: 'short', day: 'numeric' });
 ---
-<Base language={language} path="why/" title={`${t.whyTitle} · huacnlee/cargo`} description={t.why.description}>
+<Base language={language} path="why/" title={`${t.whyTitle} · Zk3619/cargo`} description={t.why.description}>
   <article class="prose">
     <h1>{t.whyTitle}</h1>
     {t.why.before.map(paragraph => <p set:html={paragraph} />)}

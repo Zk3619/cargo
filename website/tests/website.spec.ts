@@ -3,6 +3,22 @@ import { posts as allPosts } from '../src/lib/copy';
 
 const routes = ['./', './why/', './zh-CN/', './zh-CN/why/'];
 
+test('fork branding and repository links stay on Zk3619/cargo', async ({ page }) => {
+  for (const [route, title] of [
+    ['./', 'Zk3619/cargo'],
+    ['./why/', 'Why I built this · Zk3619/cargo'],
+    ['./zh-CN/', 'Zk3619/cargo'],
+    ['./zh-CN/why/', '为什么做这个项目 · Zk3619/cargo'],
+  ] as const) {
+    await page.goto(route);
+    await expect(page).toHaveTitle(title);
+    await expect(page.locator('.bar-name')).toContainText('Zk3619/cargo');
+    await expect(page.locator('.bar-name')).not.toContainText('huacnlee/cargo');
+    await expect(page.locator('a[href="https://github.com/Zk3619/cargo"]')).toHaveCount(1);
+    await expect(page.locator('a[href="https://github.com/Zk3619/cargo/releases"]')).toHaveCount(1);
+  }
+});
+
 test('English and Chinese routes keep correct language and metadata', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
