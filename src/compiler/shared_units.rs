@@ -479,6 +479,9 @@ impl SharedUnits {
             .into_path_unlocked()
             .join(HASH_CACHE_FILE);
         let mut cache = HashCache::read(&cache_path);
+        // The path packages of a workspace usually share one Git repository:
+        // discover it once instead of once per package.
+        let mut repos = crate::sources::path::GitRepoCache::default();
         let mut packages: HashMap<PackageId, (FileTime, Vec<(PathBuf, u64)>)> = HashMap::default();
         let mut targets = HashMap::default();
         for unit in bcx.unit_graph.keys() {
@@ -489,7 +492,7 @@ impl SharedUnits {
             }
             let (hashed_at, files) = match packages.entry(id) {
                 Entry::Occupied(e) => e.into_mut(),
-                Entry::Vacant(e) => e.insert(hash_files(&unit.pkg, gctx, &mut cache)?),
+                Entry::Vacant(e) => e.insert(hash_files(&unit.pkg, gctx, &mut cache, &mut repos)?),
             };
             let own = files
                 .iter()
@@ -896,10 +899,11 @@ fn hash_files(
     pkg: &Package,
     gctx: &GlobalContext,
     cache: &mut HashCache,
+    repos: &mut crate::sources::path::GitRepoCache,
 ) -> CargoResult<(FileTime, Vec<(PathBuf, u64)>)> {
     let hashed_at = FileTime::now();
     let mut files = Vec::new();
-    for entry in crate::sources::path::list_files(pkg, gctx)? {
+    for entry in crate::sources::path::list_files_cached(pkg, gctx, repos)? {
         if !entry.is_file() {
             continue;
         }

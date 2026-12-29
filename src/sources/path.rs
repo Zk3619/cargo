@@ -572,7 +572,28 @@ fn first_package<'p>(
 /// use other methods like `.gitignore`, `package.include`, or
 /// `package.exclude` to filter the list of files.
 pub fn list_files(pkg: &Package, gctx: &GlobalContext) -> CargoResult<Vec<PathEntry>> {
-    _list_files(pkg, gctx).with_context(|| {
+    _list_files(pkg, gctx, None).with_context(|| {
+        format!(
+            "failed to determine list of files in {}",
+            pkg.root().display()
+        )
+    })
+}
+
+/// Reuses the Git repositories discovered for earlier packages of the same
+/// checkout, instead of running repository discovery again for each package.
+#[derive(Default)]
+pub struct GitRepoCache {
+    repos: HashMap<PathBuf, gix::ThreadSafeRepository>,
+}
+
+/// Like [`list_files`], but finds the Git repository through `cache`.
+pub fn list_files_cached(
+    pkg: &Package,
+    gctx: &GlobalContext,
+    cache: &mut GitRepoCache,
+) -> CargoResult<Vec<PathEntry>> {
+    _list_files(pkg, gctx, Some(cache)).with_context(|| {
         format!(
             "failed to determine list of files in {}",
             pkg.root().display()
@@ -581,11 +602,15 @@ pub fn list_files(pkg: &Package, gctx: &GlobalContext) -> CargoResult<Vec<PathEn
 }
 
 /// See [`PathSource::list_files`].
-fn _list_files(pkg: &Package, gctx: &GlobalContext) -> CargoResult<Vec<PathEntry>> {
+fn _list_files(
+    pkg: &Package,
+    gctx: &GlobalContext,
+    cache: Option<&mut GitRepoCache>,
+) -> CargoResult<Vec<PathEntry>> {
     let root = pkg.root();
     let no_include_option = pkg.manifest().include().is_empty();
     let git_repo = if no_include_option {
-        discover_gix_repo(root)?
+        discover_gix_repo(root, cache)?
     } else {
         None
     };
@@ -652,17 +677,37 @@ fn _list_files(pkg: &Package, gctx: &GlobalContext) -> CargoResult<Vec<PathEntry
 /// Returns [`Some(gix::Repository)`](gix::Repository) if the discovered repository
 /// (searched upwards from `root`) contains a tracked `<root>/Cargo.toml`.
 /// Otherwise, the caller should fall back on full file list.
-fn discover_gix_repo(root: &Path) -> CargoResult<Option<gix::Repository>> {
-    let repo = match gix::ThreadSafeRepository::discover(root) {
-        Ok(repo) => repo.to_thread_local(),
-        Err(e) => {
-            tracing::debug!(
-                "could not discover git repo at or above {}: {}",
-                root.display(),
-                e
-            );
-            return Ok(None);
-        }
+fn discover_gix_repo(
+    root: &Path,
+    cache: Option<&mut GitRepoCache>,
+) -> CargoResult<Option<gix::Repository>> {
+    let mut cache = cache;
+    let dot_git = root
+        .ancestors()
+        .map(|dir| dir.join(".git"))
+        .find(|git| git.exists());
+    let cached = match (cache.as_deref(), &dot_git) {
+        (Some(cache), Some(git)) => cache.repos.get(git).map(|repo| repo.to_thread_local()),
+        _ => None,
+    };
+    let repo = match cached {
+        Some(repo) => repo,
+        None => match gix::ThreadSafeRepository::discover(root) {
+            Ok(repo) => {
+                if let (Some(cache), Some(git)) = (cache.as_deref_mut(), dot_git) {
+                    cache.repos.insert(git, repo.clone());
+                }
+                repo.to_thread_local()
+            }
+            Err(e) => {
+                tracing::debug!(
+                    "could not discover git repo at or above {}: {}",
+                    root.display(),
+                    e
+                );
+                return Ok(None);
+            }
+        },
     };
     let index = repo
         .index_or_empty()

@@ -302,18 +302,22 @@ one after another, then all three at once:
 
 | Command set | Stock cargo | This fork |
 |---|---:|---:|
-| Sequential `check` → `build` → `test --no-run` | 0.47 s | 1.40 s |
-| Parallel `check` + `build` + `test --no-run` | 0.32 s | 0.95 s |
+| Sequential `check` → `build` → `test --no-run` | 0.43 s | 1.08 s |
+| Parallel `check` + `build` + `test --no-run` | 0.30 s | 0.71 s |
 
 `check` and `build`/`test` write to different build units, so this fork lets
 `check` run beside them; stock Cargo queues all three on one build-dir lock.
 
 On a *warm* worktree this fork is still slower per command, and the parallel
-row is slower for it: a no-op command rehashes the workspace's path crates
-(content keys for the shared units) and runs the build-dir bookkeeping, which
-stock Cargo skips. That is the price of the shared-unit cache that makes a
-*fresh* worktree reuse everything (right-hand column above); on cold builds
-the gap disappears.
+row is slower for it: a no-op command still hashes the workspace's path crates
+(content keys for the shared units) and runs the build-dir bookkeeping (the
+GC size pass, per-unit `last-use` markers), which stock Cargo skips. A warm
+single build here is 0.15 s on stock and 0.36 s on the fork, down from 0.46 s
+before this round: a checkout's Git repository is now discovered once instead
+of once per package, and the GC no longer starts a thread pool per unit or
+re-walks the live units on a no-op build. That is the price of the shared-unit
+cache that makes a *fresh* worktree reuse everything (right-hand column
+above); on cold builds the gap disappears.
 
 ### Cross-project reuse on this machine
 
@@ -340,15 +344,49 @@ graph over the earlier crates.
 
 | | Stock cargo | This fork |
 |---|---:|---:|
-| Worktree 1 | 124.93 s | 134.12 s |
-| Worktree 2 | 125.53 s | 10.61 s |
-| Worktree 3 | 138.85 s | 11.49 s |
-| Disk after all three (inodes counted once) | 990 MB | 275 MB |
+| Worktree 1 | 125.37 s | 132.04 s |
+| Worktree 2 | 125.23 s | 10.48 s |
+| Worktree 3 | 135.55 s | 10.81 s |
+| Disk after all three (inodes counted once) | 946 MiB | 263 MiB |
 
 Stock Cargo recompiles all 520 crates in every worktree. The fork compiles
 them once (the first build is slightly slower because of the shared-dir
 bookkeeping) and reuses them from worktree 2 on: about 12× faster per build
 and 3.6× less disk.
+
+Editing the middle crate (`lc260`) in worktree 2 and rebuilding, three edits
+with real content changes, then undoing:
+
+| Step | Stock | This fork |
+|---|---:|---:|
+| Edit + rebuild (three runs) | 83.80 / 93.00 / 87.09 s | 74.95 / 86.83 / 82.91 s |
+| Undo + rebuild | 83.81 s | 12.82 s |
+
+Editing recompiles the same downstream half either way; undoing is ~6.5×
+faster on the fork because the unmodified build is still there to reuse.
+
+`check`, `build` and `test --no-run` on the same warmed worktree, one after
+another, then all three at once:
+
+| Command set | Stock cargo | This fork |
+|---|---:|---:|
+| Sequential `check` → `build` → `test --no-run` | 49.04 s | 42.79 s |
+| Parallel `check` + `build` + `test --no-run` | 46.39 s | 31.51 s |
+
+The fork lets `check` run beside `build`/`test` (different build units), and
+its shared dependencies are already built, so both rows are faster here.
+
+A second 520-crate project in another directory with the same `Cargo.lock`,
+built from an empty build directory:
+
+| | Stock | Fork |
+|---|---:|---:|
+| Second project | 146.34 s | 142.21 s |
+| Disk | 317 MiB | 262 MiB |
+
+At this size the second project's own crates dominate, and both compilers
+build the 520 `lc*` crates; the fork still lands its dependencies in the
+shared cache and uses a little less disk.
 
 ### Reference numbers (from the upstream fork, 8-core Apple Silicon Mac, Rust 1.99)
 

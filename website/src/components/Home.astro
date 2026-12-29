@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Metrics from './Metrics.astro';
-import { copy, largeWorktrees, metricRows, projectRows, upstreamRows, worktrees, type Language } from '../lib/copy';
+import { copy, largeEdits, largeParallel, largeReuse, largeWorktrees, metricRows, projectRows, upstreamRows, worktrees, type Language } from '../lib/copy';
 
 interface Props { language: Language }
 const { language } = Astro.props;
@@ -148,6 +148,33 @@ const copyIcon = '\u{F018F}';
       </tbody>
     </table>
     <p class="section-desc">{t.largeNote}</p>
+    <h3>{t.largeEditsTitle}</h3>
+    <p class="section-desc">{t.largeEditsSetup}</p>
+    <table class="ref-table">
+      <thead><tr><th></th><th>Stock</th><th>This fork</th></tr></thead>
+      <tbody>
+        <tr><td>Edit + rebuild (three runs)</td><td>{largeEdits.stock.edits.join(' / ')} s</td><td>{largeEdits.fork.edits.join(' / ')} s</td></tr>
+        <tr><td>Undo + rebuild</td><td>{largeEdits.stock.undo} s</td><td>{largeEdits.fork.undo} s</td></tr>
+      </tbody>
+    </table>
+    <h3>{t.largeParallelTitle}</h3>
+    <p class="section-desc">{t.largeParallelNote}</p>
+    <table class="ref-table">
+      <thead><tr><th></th><th>Stock</th><th>This fork</th></tr></thead>
+      <tbody>
+        <tr><td>check → build → test --no-run</td><td>{largeParallel.stock.sequential} s</td><td>{largeParallel.fork.sequential} s</td></tr>
+        <tr><td>check + build + test --no-run (parallel)</td><td>{largeParallel.stock.parallel} s</td><td>{largeParallel.fork.parallel} s</td></tr>
+      </tbody>
+    </table>
+    <h3>{t.largeReuseTitle}</h3>
+    <p class="section-desc">{t.largeReuseNote}</p>
+    <table class="ref-table">
+      <thead><tr><th></th><th>Stock</th><th>This fork</th></tr></thead>
+      <tbody>
+        <tr><td>Second project</td><td>{largeReuse.stock.seconds} s</td><td>{largeReuse.fork.seconds} s</td></tr>
+        <tr><td>Disk</td><td>{(largeReuse.stock.bytes / 1048576).toFixed(0)} MiB</td><td>{(largeReuse.fork.bytes / 1048576).toFixed(0)} MiB</td></tr>
+      </tbody>
+    </table>
     <p class="section-desc" style="margin-top:24px" set:html={t.upstreamNote} />
     <table class="ref-table">
       <thead><tr><th>Worktree</th><th>Stock</th><th>Disk</th><th>This fork</th><th>Disk</th></tr></thead>

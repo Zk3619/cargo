@@ -65,6 +65,9 @@ pub struct BuildRunner<'a, 'gctx> {
     /// A unit may appear in the job graph multiple times as a dependency of
     /// multiple packages, but it only needs to run once.
     pub compiled: HashSet<Unit>,
+    /// Set once a unit of this build was found dirty (built, or reused from
+    /// another Cargo that built it while this one waited).
+    pub rebuilt: bool,
     /// Linking information for each `Unit`.
     /// See `build_map` for details.
     pub build_scripts: HashMap<Unit, Arc<BuildScripts>>,
@@ -147,6 +150,7 @@ impl<'a, 'gctx> BuildRunner<'a, 'gctx> {
             checksum_cache: HashMap::default(),
             canonical_path_alias_cache: RefCell::default(),
             compiled: HashSet::default(),
+            rebuilt: false,
             build_scripts: HashMap::default(),
             jobserver,
             primary_packages: HashSet::default(),

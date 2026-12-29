@@ -284,11 +284,13 @@ fn run_inner(build_runner: &BuildRunner<'_, '_>, build_start: SystemTime) -> Car
     let root = build_runner.bcx.ws.build_dir().into_path_unlocked();
     collect_superseded(build_runner, &live)?;
     record_variants(build_runner)?;
-    let live_bytes = live
-        .iter()
-        .filter(|d| d.starts_with(&root))
-        .map(|d| cargo_util::du(d, &[]).unwrap_or(0))
-        .sum();
+    // The size of the live units only changes when a unit was rebuilt (or
+    // removed above). A no-op build reuses the size the last build recorded.
+    let live_bytes = if build_runner.rebuilt {
+        live_bytes(&live, &root)
+    } else {
+        last_build_size(&root, settings.max_unused)
+    };
     let largest_build = record_build_size(&root, live_bytes, settings.max_unused)?;
 
     let Some(frequency) = settings.frequency else {
@@ -1434,6 +1436,57 @@ fn collect_out_links(profile: &Path) {
 /// The size of a build-dir, without the hard links in [`OUT_LINKS_DIR`].
 fn build_dir_size(dir: &Path) -> u64 {
     cargo_util::du(dir, &[&format!("!{OUT_LINKS_DIR}")]).unwrap_or(0)
+}
+
+/// The size recorded by the last build within `window`, or 0 if there is none.
+fn last_build_size(root: &Path, window: Duration) -> u64 {
+    let path = root.join(BUILD_SIZES_FILE);
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+    fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (time, bytes) = line.split_once(' ')?;
+            let time = time.parse::<u64>().ok()?;
+            (now.saturating_sub(time) <= window.as_secs()).then_some(bytes.parse::<u64>().ok())?
+        })
+        .last()
+        .unwrap_or(0)
+}
+
+/// The bytes of the files in the `live` unit directories under `root`.
+///
+/// A plain walk: `cargo_util::du` starts a thread pool per call, which costs
+/// more than the walk itself for the many small unit directories of a build.
+fn live_bytes(live: &HashSet<PathBuf>, root: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = Vec::new();
+    for dir in live {
+        if !dir.starts_with(root) {
+            continue;
+        }
+        stack.push(dir.clone());
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if kind.is_dir() {
+                    stack.push(path);
+                } else if kind.is_file() {
+                    total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                }
+            }
+        }
+    }
+    total
 }
 
 /// The crate name of an `incremental/<crate>-<id>` directory.

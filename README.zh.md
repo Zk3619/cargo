@@ -251,16 +251,18 @@ worktree 只链接各自的二进制（0.47–0.69 s）：单次构建约快 12 
 
 | 命令组合 | 官方 cargo | 本 fork |
 |---|---:|---:|
-| 串行 `check` → `build` → `test --no-run` | 0.47 s | 1.40 s |
-| 并行 `check` + `build` + `test --no-run` | 0.32 s | 0.95 s |
+| 串行 `check` → `build` → `test --no-run` | 0.43 s | 1.08 s |
+| 并行 `check` + `build` + `test --no-run` | 0.30 s | 0.71 s |
 
 `check` 与 `build`/`test` 的编译单元目录互不重叠，本 fork 允许 `check` 与其并行；官方 cargo
 里这批命令都在同一把 build-dir 锁上排队。
 
 在**热态** worktree 上，本 fork 的单条命令仍然更慢（并行那一行也更慢）：无变化的命令还要重算
-workspace 各 path crate 的内容哈希（共享单元的 content key）、跑构建目录的记录工作，而官方
-cargo 直接跳过。这是为了让**冷态**的新 worktree 能复用全部产物所付的代价（见上表）；冷构建时
-差距消失。
+workspace 各 path crate 的内容哈希（共享单元的 content key）、跑构建目录的记录工作（GC 尺寸统计、
+逐单元 last-use 标记），而官方 cargo 直接跳过。热态单条 `build` 官方 0.15 s、本 fork 0.36 s，
+本轮之前是 0.46 s：一个 checkout 的 Git 仓库只发现一次而不再每个包一次，GC 也不再为每个单元
+拉起线程池、无变化的构建不再重新遍历所有 live 单元去量大小。这是为了让**冷态**的新 worktree
+能复用全部产物所付的代价（见上表）；冷构建时差距消失。
 
 ### 本机跨项目依赖复用（第二个项目）
 
@@ -283,13 +285,41 @@ release 构建）上合成的 520 个 path crate workspace，同一 commit 的 3
 
 | | 官方 cargo | 本 fork |
 |---|---:|---:|
-| Worktree 1 | 124.93 s | 134.12 s |
-| Worktree 2 | 125.53 s | 10.61 s |
-| Worktree 3 | 138.85 s | 11.49 s |
-| 三个 worktree 后的磁盘（按 inode 去重） | 990 MB | 275 MB |
+| Worktree 1 | 125.37 s | 132.04 s |
+| Worktree 2 | 125.23 s | 10.48 s |
+| Worktree 3 | 135.55 s | 10.81 s |
+| 三个 worktree 后的磁盘（按 inode 去重） | 946 MiB | 263 MiB |
 
 官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。本 fork 只编译一次（首次因共享目录
 的记录略慢），从第 2 个 worktree 起直接复用：单次构建快约 12 倍，磁盘省 3.6 倍。
+
+在 worktree 2 里编辑链条中间的 `lc260` 再重建，3 次真实改内容，最后撤销：
+
+| 步骤 | 官方 | 本 fork |
+|---|---:|---:|
+| 编辑后重建（三次） | 83.80 / 93.00 / 87.09 s | 74.95 / 86.83 / 82.91 s |
+| 撤销后重建 | 83.81 s | 12.82 s |
+
+编辑都会重编同样的下游一半；撤销时本 fork 快约 6.5 倍——未修改的构建还在，可直接复用。
+
+在同一热态 worktree 上依次、再同时跑 `check`、`build`、`test --no-run`：
+
+| 命令组合 | 官方 cargo | 本 fork |
+|---|---:|---:|
+| 串行 `check` → `build` → `test --no-run` | 49.04 s | 42.79 s |
+| 并行 `check` + `build` + `test --no-run` | 46.39 s | 31.51 s |
+
+本 fork 允许 `check` 与 `build`/`test` 并行（编译单元不重叠），共享依赖也已编译好，所以两行都更快。
+
+另一个目录里、`Cargo.lock` 相同的第二个 520-crate 项目，从空构建目录开始：
+
+| | 官方 | 本 fork |
+|---|---:|---:|
+| 第二个项目 | 146.34 s | 142.21 s |
+| 磁盘 | 317 MiB | 262 MiB |
+
+这个规模下第二个项目自身的 crate 占大头，两边的编译器都要编 520 个 `lc*` crate；本 fork 仍把
+依赖放进共享缓存，磁盘略小。
 
 ### 参考数据（上游 fork，8 核 Apple Silicon Mac，Rust 1.99）
 

@@ -249,6 +249,9 @@ fn compile<'gctx>(
         } else {
             let force = exec.force_rebuild(unit) || force_rebuild;
             let mut job = fingerprint::prepare_target(build_runner, unit, force)?;
+            if job.freshness().is_dirty() {
+                build_runner.rebuilt = true;
+            }
             let fresh_work = |build_runner: &mut BuildRunner<'_, '_>| -> CargoResult<Work> {
                 let output_options = OutputOptions::for_fresh(build_runner, unit);
                 let manifest = ManifestErrorContext::new(build_runner, unit);

@@ -26,9 +26,24 @@ export const worktrees = {
 };
 /** 520-crate workspace: [build seconds] per worktree, and disk after all. */
 export const largeWorktrees = {
-  stock: [124.93, 125.53, 138.85],
-  fork: [134.12, 10.61, 11.49],
-  totalBytes: { stock: 990213445, fork: 275426164 },
+  stock: [125.37, 125.23, 135.55],
+  fork: [132.04, 10.48, 10.81],
+  totalBytes: { stock: 992461515, fork: 275485344 },
+};
+/** 520-crate workspace: edits to the middle crate in worktree 2, then undo. */
+export const largeEdits = {
+  stock: { edits: [83.8, 93.0, 87.09], undo: 83.81 },
+  fork: { edits: [74.95, 86.83, 82.91], undo: 12.82 },
+};
+/** 520-crate workspace: check/build/test --no-run, sequential then parallel. */
+export const largeParallel = {
+  stock: { sequential: 49.04, parallel: 46.39 },
+  fork: { sequential: 42.79, parallel: 31.51 },
+};
+/** 520-crate workspace: a second project with the same Cargo.lock. */
+export const largeReuse = {
+  stock: { seconds: 146.34, bytes: 331950509 },
+  fork: { seconds: 142.21, bytes: 275193049 },
 };
 export type Series = 'stock' | 'fork' | 'nightly';
 export const metricRows: { unit: string; rows: [Series, number][] }[] = [
@@ -102,6 +117,12 @@ export const copy = {
     largeTitle: '520-crate workspace',
     largeSetup: 'A synthetic workspace of 520 path crates on this machine (Intel i9-13980HX, Windows 11, Rust 1.99.1; stock cargo 1.99.1 vs this fork as a release build). Three fresh worktrees of the same commit, each built once. The first crate pulls in the same registry dependencies; the rest form a layered graph.',
     largeNote: 'Stock Cargo recompiles all 520 crates in every worktree. The fork compiles them once and reuses them from worktree 2 on: about 12× faster per build and 3.6× less disk (990 MB → 275 MB).',
+    largeEditsTitle: 'Editing in worktree 2',
+    largeEditsSetup: 'Edit the middle crate lc260 in worktree 2 and rebuild, three real content changes, then undo.',
+    largeParallelTitle: 'check / build / test on the same warm worktree',
+    largeParallelNote: 'Sequential then all three at once. The fork lets check run beside build/test (different build units), and its shared dependencies are already built.',
+    largeReuseTitle: 'A second 520-crate project',
+    largeReuseNote: 'Another directory, same Cargo.lock, empty build directory.',
     metrics: [
       { title: 'One worktree, first build', note: 'Empty build directory. Most of the difference is debug info that dependencies no longer carry.' },
       { title: 'Rebuild after editing a core crate', note: 'Edit bench_4, midway in the chain, in the second of three worktrees. About as fast as Cargo.' },
@@ -211,6 +232,12 @@ export const copy = {
     largeTitle: '520 个 crate 的 workspace',
     largeSetup: '本机上合成的 520 个 path crate workspace（Intel i9-13980HX、Windows 11、Rust 1.99.1；官方 cargo 1.99.1 对比本 fork release 构建）。同一 commit 的 3 个全新 worktree，各构建一次。第一个 crate 引入相同的 registry 依赖，其余按层依赖。',
     largeNote: '官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。本 fork 只编译一次，从第 2 个 worktree 起复用：单次构建快约 12 倍，磁盘省 3.6 倍（990 MB → 275 MB）。',
+    largeEditsTitle: '在 worktree 2 里编辑',
+    largeEditsSetup: '编辑链条中间的 lc260 再重建，3 次真实改内容，最后撤销。',
+    largeParallelTitle: '同一热态 worktree 上的 check / build / test',
+    largeParallelNote: '先串行，再同时启动三者。本 fork 允许 check 与 build/test 并行（编译单元不重叠），共享依赖也已编译好。',
+    largeReuseTitle: '第二个 520-crate 项目',
+    largeReuseNote: '另一个目录、相同 Cargo.lock、空构建目录。',
     metrics: [
       { title: '一个 worktree，首次构建', note: '构建目录为空。差距主要来自依赖不再带调试信息。' },
       { title: '编辑核心 crate 后重新构建', note: '在三个 worktree 的第二个里编辑链条中间的 bench_4。速度和 Cargo 差不多。' },
