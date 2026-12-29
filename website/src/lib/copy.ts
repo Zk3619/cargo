@@ -24,6 +24,12 @@ export const worktrees = {
   stock: [[7.48, 0.568], [7.26, 0.568], [7.23, 0.568]],
   fork: [[6.48, 0.148], [0.64, 0.148], [0.69, 0.148]],
 };
+/** 520-crate workspace: [build seconds] per worktree, and disk after all. */
+export const largeWorktrees = {
+  stock: [124.93, 125.53, 138.85],
+  fork: [134.12, 10.61, 11.49],
+  totalBytes: { stock: 990213445, fork: 275426164 },
+};
 export type Series = 'stock' | 'fork' | 'nightly';
 export const metricRows: { unit: string; rows: [Series, number][] }[] = [
   { unit: ' s', rows: [['stock', 7.48], ['fork', 6.48]] },
@@ -93,6 +99,9 @@ export const copy = {
     totalDisk: 'Total disk', totalTime: 'Total build time', minutes: 'min',
     measuredNote: 'Each worktree is a fresh checkout building one binary. Cargo gives every worktree its own <code>target</code> directory and compiles all dependencies again. The fork compiles them once and reuses them, so later worktrees only build the workspace crates.',
     upstreamNote: 'Reference numbers from the upstream fork on an 8-core Apple Silicon Mac (nsh, 525 crates): five worktrees of the same commit, one run; edits are the median of three runs. Not measured on this machine.',
+    largeTitle: '520-crate workspace',
+    largeSetup: 'A synthetic workspace of 520 path crates on this machine (Intel i9-13980HX, Windows 11, Rust 1.99.1; stock cargo 1.99.1 vs this fork as a release build). Three fresh worktrees of the same commit, each built once. The first crate pulls in the same registry dependencies; the rest form a layered graph.',
+    largeNote: 'Stock Cargo recompiles all 520 crates in every worktree. The fork compiles them once and reuses them from worktree 2 on: about 12× faster per build and 3.6× less disk (990 MB → 275 MB).',
     metrics: [
       { title: 'One worktree, first build', note: 'Empty build directory. Most of the difference is debug info that dependencies no longer carry.' },
       { title: 'Rebuild after editing a core crate', note: 'Edit bench_4, midway in the chain, in the second of three worktrees. About as fast as Cargo.' },
@@ -129,9 +138,10 @@ export const copy = {
     changeDefault: 'Change a default',
     envVars: 'Set <code>CARGO_SHARED_DEPS=0</code> to keep dependencies in the project\'s build directory, <code>CARGO_CHECK_SHARED_DEPS=0</code> to only check them in <code>cargo check</code>, <code>CARGO_SHARE_WORKSPACE_UNITS=0</code> to build your crates per worktree, <code>CARGO_DEV_CRANELIFT=0</code> to keep LLVM on nightly, and <code>CARGO_RUSTC_THREADS=1</code> for a single-threaded front end.',
 
-    footer: 'Based on <a href="https://github.com/rust-lang/cargo">rust-lang/cargo</a>. Not affiliated with the Rust project.',
+    footer: 'A fork of <a href="https://github.com/rust-lang/cargo">rust-lang/cargo</a>; the shared build directory and its self-collection come from <a href="https://github.com/huacnlee/cargo">huacnlee/cargo</a>, which this site and project are forked from. Not affiliated with the Rust project.',
     moreProjects: 'More projects',
 
+    provenance: 'This site and the fork are based on <a href="https://github.com/huacnlee/cargo">huacnlee/cargo</a>, itself a fork of Cargo. The screenshots, the \'why this exists\' story and the X posts below are the upstream fork\'s, kept as they were; the measured numbers and the changes marked for this fork are ours.',
     why: {
       description: 'The background of Zk3619/cargo: why I changed Cargo itself to end the target directory problem, and how it is designed.',
       before: [
@@ -198,6 +208,9 @@ export const copy = {
     totalDisk: '总磁盘占用', totalTime: '总构建时间', minutes: '分钟',
     measuredNote: '每个 worktree 都是全新检出，构建一个二进制。Cargo 给每个 worktree 单独的 <code>target</code> 目录，并重新编译所有依赖。这个 fork 只编译一次并复用，所以之后的 worktree 只构建 workspace 里的 crate。',
     upstreamNote: '参考数据：上游 fork 在 8 核 Apple Silicon Mac 上测得（nsh，525 个 crate），同一 commit 的五个 worktree 跑一轮；编辑数据为三次运行的中位数。不是本机实测。',
+    largeTitle: '520 个 crate 的 workspace',
+    largeSetup: '本机上合成的 520 个 path crate workspace（Intel i9-13980HX、Windows 11、Rust 1.99.1；官方 cargo 1.99.1 对比本 fork release 构建）。同一 commit 的 3 个全新 worktree，各构建一次。第一个 crate 引入相同的 registry 依赖，其余按层依赖。',
+    largeNote: '官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。本 fork 只编译一次，从第 2 个 worktree 起复用：单次构建快约 12 倍，磁盘省 3.6 倍（990 MB → 275 MB）。',
     metrics: [
       { title: '一个 worktree，首次构建', note: '构建目录为空。差距主要来自依赖不再带调试信息。' },
       { title: '编辑核心 crate 后重新构建', note: '在三个 worktree 的第二个里编辑链条中间的 bench_4。速度和 Cargo 差不多。' },
@@ -234,9 +247,10 @@ export const copy = {
     changeDefault: '修改默认设置',
     envVars: '设置 <code>CARGO_SHARED_DEPS=0</code> 把依赖留在项目的构建目录，<code>CARGO_CHECK_SHARED_DEPS=0</code> 在 <code>cargo check</code> 中只 check 依赖，<code>CARGO_SHARE_WORKSPACE_UNITS=0</code> 按 worktree 构建你的 crate，<code>CARGO_DEV_CRANELIFT=0</code> 在 nightly 上保留 LLVM，<code>CARGO_RUSTC_THREADS=1</code> 让前端单线程运行。',
 
-    footer: '基于 <a href="https://github.com/rust-lang/cargo">rust-lang/cargo</a>，与 Rust 项目没有关联。',
+    footer: '基于 <a href="https://github.com/rust-lang/cargo">rust-lang/cargo</a> 的 fork；共享构建目录与自动清理等基础能力来自 <a href="https://github.com/huacnlee/cargo">huacnlee/cargo</a>（本站与项目都从它 fork 而来）。与 Rust 项目没有关联。',
     moreProjects: '更多项目',
 
+    provenance: '本站与这个 fork 都源自 <a href="https://github.com/huacnlee/cargo">huacnlee/cargo</a>（它又源自 Cargo）。下面的截图、\'为什么做这个项目\' 的背景故事与 X 帖子来自上游 fork，原样保留；实测数据与标注为本 fork 的改动属于我们。',
     why: {
       description: 'Zk3619/cargo 的项目背景：为什么我直接改造 Cargo 来解决 target 目录的问题，以及它的设计思路。',
       before: [

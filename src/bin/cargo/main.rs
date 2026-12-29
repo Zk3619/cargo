@@ -517,20 +517,35 @@ fn pin_rustup_toolchain() {
         .as_deref()
         .is_some_and(|t| is_pinned_toolchain(t, rustup_home.as_deref()));
     if !already_pinned {
-        let Ok(out) = std::process::Command::new("rustup")
-            .args(["show", "active-toolchain"])
-            .env(PIN_GUARD, "1")
-            .stderr(std::process::Stdio::null())
-            .output()
-        else {
-            return;
+        // The common case: no toolchain file in the directory tree and no
+        // override, so rustup's own default applies. Reading its settings is
+        // far cheaper than spawning `rustup show active-toolchain` on every
+        // command (that costs ~80 ms on Windows, several times the whole
+        // no-op build). Anything unusual falls back to the `rustup` query.
+        let fast = fast_active_toolchain(rustup_home.as_deref());
+        let name = match fast {
+            Some(name) => Some(name),
+            None => {
+                let Ok(out) = std::process::Command::new("rustup")
+                    .args(["show", "active-toolchain"])
+                    .env(PIN_GUARD, "1")
+                    .stderr(std::process::Stdio::null())
+                    .output()
+                else {
+                    return;
+                };
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                let (true, Some(name)) = (out.status.success(), stdout.split_whitespace().next())
+                else {
+                    return;
+                };
+                Some(name.to_string())
+            }
         };
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let (true, Some(name)) = (out.status.success(), stdout.split_whitespace().next()) else {
-            return;
-        };
-        // SAFETY: single-threaded, before anything reads the environment.
-        unsafe { std::env::set_var("RUSTUP_TOOLCHAIN", name) };
+        if let Some(name) = name {
+            // SAFETY: single-threaded, before anything reads the environment.
+            unsafe { std::env::set_var("RUSTUP_TOOLCHAIN", name) };
+        }
     }
     if rustup_home_env.is_none() {
         if let Some(home) = rustup_home {
@@ -539,6 +554,50 @@ fn pin_rustup_toolchain() {
         }
     }
     add_toolchain_loader_path();
+}
+
+/// The toolchain rustup would report for this directory, when that can be
+/// told without running `rustup`: its settings name a default, there are no
+/// per-directory overrides, and no `rust-toolchain(.toml)` file is found.
+/// `None` when anything is unusual and the `rustup` query must decide.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "runs before the config is loaded"
+)]
+fn fast_active_toolchain(rustup_home: Option<&Path>) -> Option<String> {
+    let home = rustup_home?;
+    let settings = std::fs::read_to_string(home.join("settings.toml")).ok()?;
+    // An override table or a path override can pick another toolchain.
+    if settings.contains("[overrides]") {
+        let after = settings.split_once("[overrides]")?.1;
+        if after.lines().any(|l| {
+            let l = l.trim();
+            !l.is_empty() && !l.starts_with('#')
+        }) {
+            return None;
+        }
+    }
+    // rustup reads a toolchain file from the working directory upwards.
+    let mut dir = std::env::current_dir().ok()?;
+    loop {
+        if dir.join("rust-toolchain.toml").is_file() || dir.join("rust-toolchain").is_file() {
+            return None;
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    for line in settings.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("default_toolchain") {
+            let rest = rest.trim_start().strip_prefix('=')?.trim();
+            let name = rest.strip_prefix('"')?.split('"').next()?;
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn is_pinned_toolchain(toolchain: &OsStr, rustup_home: Option<&Path>) -> bool {

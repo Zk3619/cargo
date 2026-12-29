@@ -251,12 +251,16 @@ worktree 只链接各自的二进制（0.47–0.69 s）：单次构建约快 12 
 
 | 命令组合 | 官方 cargo | 本 fork |
 |---|---:|---:|
-| 串行 `check` → `build` → `test --no-run` | 5.29 s | 2.74 s |
-| 并行 `check` + `build` + `test --no-run` | 0.31 s | 0.97 s |
+| 串行 `check` → `build` → `test --no-run` | 0.47 s | 1.40 s |
+| 并行 `check` + `build` + `test --no-run` | 0.32 s | 0.95 s |
 
 `check` 与 `build`/`test` 的编译单元目录互不重叠，本 fork 允许 `check` 与其并行；官方 cargo
-里这批命令都在同一把 build-dir 锁上排队。本表中并行数字是在全部为热的状态下测的（所以两边
-都很快），这项改动的主要意义是「不会互相阻塞/卡住」，而不是冷构建时的大幅提速。
+里这批命令都在同一把 build-dir 锁上排队。
+
+在**热态** worktree 上，本 fork 的单条命令仍然更慢（并行那一行也更慢）：无变化的命令还要重算
+workspace 各 path crate 的内容哈希（共享单元的 content key）、跑构建目录的记录工作，而官方
+cargo 直接跳过。这是为了让**冷态**的新 worktree 能复用全部产物所付的代价（见上表）；冷构建时
+差距消失。
 
 ### 本机跨项目依赖复用（第二个项目）
 
@@ -270,6 +274,22 @@ worktree 只链接各自的二进制（0.47–0.69 s）：单次构建约快 12 
 
 官方第二个项目仍要重编全部 34 个包；本 fork 直接从整机 `shared-deps` 缓存复用依赖（只
 编译 2 个本地 crate），快约 6 倍。
+
+### 大规模 workspace（520 个 crate）
+
+本机（Windows 11、Intel i9-13980HX、Rust 1.99.1；官方 cargo 1.99.1 对比本 fork 的
+release 构建）上合成的 520 个 path crate workspace，同一 commit 的 3 个全新 worktree，各构建一次。
+第一个 crate 引入与上面相同的 registry 依赖，其余 crate 按层依赖前面的 crate。
+
+| | 官方 cargo | 本 fork |
+|---|---:|---:|
+| Worktree 1 | 124.93 s | 134.12 s |
+| Worktree 2 | 125.53 s | 10.61 s |
+| Worktree 3 | 138.85 s | 11.49 s |
+| 三个 worktree 后的磁盘（按 inode 去重） | 990 MB | 275 MB |
+
+官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。本 fork 只编译一次（首次因共享目录
+的记录略慢），从第 2 个 worktree 起直接复用：单次构建快约 12 倍，磁盘省 3.6 倍。
 
 ### 参考数据（上游 fork，8 核 Apple Silicon Mac，Rust 1.99）
 
@@ -344,6 +364,10 @@ cargo build --release --bin cargo
 - **[rust-lang/cargo](https://github.com/rust-lang/cargo)** —— Cargo 团队与
   每一位贡献者：Cargo 本身、它的测试套件，以及本 fork 默认保持不变的全部行为。
   本仓库持续跟进它。
+- **[huacnlee/cargo](https://github.com/huacnlee/cargo)** —— 本仓库与网站都从
+  它 fork 而来：按项目分键的共享构建目录、整机 `shared-deps` 缓存、按内容分键的
+  workspace unit、细粒度锁，以及让 worktree 共享增量缓存的 `-Zremap-cwd-prefix`
+  技巧。它发布的 nsh 实测数据保留在上面作为参考。
 
 ## 许可
 

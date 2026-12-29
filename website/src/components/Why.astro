@@ -15,6 +15,7 @@ const formatDate = new Intl.DateTimeFormat(language, { timeZone: 'Asia/Shanghai'
 <Base language={language} path="why/" title={`${t.whyTitle} · Zk3619/cargo`} description={t.why.description}>
   <article class="prose">
     <h1>{t.whyTitle}</h1>
+    <p class="provenance" set:html={t.provenance} />
     {t.why.before.map(paragraph => <p set:html={paragraph} />)}
     <figure class="shot">
       <img src={asset('disktree.webp')} width="1600" height="1115" alt={t.shotAlt}>

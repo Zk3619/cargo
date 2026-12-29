@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Metrics from './Metrics.astro';
-import { copy, metricRows, projectRows, upstreamRows, worktrees, type Language } from '../lib/copy';
+import { copy, largeWorktrees, metricRows, projectRows, upstreamRows, worktrees, type Language } from '../lib/copy';
 
 interface Props { language: Language }
 const { language } = Astro.props;
@@ -77,6 +77,7 @@ const copyIcon = '\u{F018F}';
 
   <section id="story">
     <h2>{t.storyTitle}</h2>
+    <p class="section-desc provenance" set:html={t.provenance} />
     <p class="section-desc" set:html={t.story} />
     <figure class="shot">
       <img src={asset('disktree.webp')} width="1600" height="1115" alt={t.shotAlt}>
@@ -136,6 +137,17 @@ const copyIcon = '\u{F018F}';
     </div>
     <p class="section-desc" style="margin-top:24px" set:html={t.measuredNote} />
     <Metrics language={language} text={t.metrics} numbers={metricRows} />
+    <h2>{t.largeTitle}</h2>
+    <p class="section-desc">{t.largeSetup}</p>
+    <table class="ref-table">
+      <thead><tr><th>Worktree</th><th>Stock</th><th>This fork</th></tr></thead>
+      <tbody>
+        {largeWorktrees.stock.map((s, i) => (
+          <tr><td>{i + 1}</td><td>{s} s</td><td>{largeWorktrees.fork[i]} s</td></tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="section-desc">{t.largeNote}</p>
     <p class="section-desc" style="margin-top:24px" set:html={t.upstreamNote} />
     <table class="ref-table">
       <thead><tr><th>Worktree</th><th>Stock</th><th>Disk</th><th>This fork</th><th>Disk</th></tr></thead>

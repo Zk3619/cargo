@@ -241,3 +241,6 @@ footer p.more-projects { border-top: 0; padding-top: 8px; }
 .ref-table th, .ref-table td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--t-ring); font-variant-numeric: tabular-nums; }
 .ref-table th:first-child, .ref-table td:first-child { text-align: left; }
 .ref-table th { color: var(--color-text); font-weight: 600; }
+
+/* Provenance note: which content comes from the upstream fork. */
+.provenance { border-left: 2px solid var(--t-ring); padding-left: 12px; font-size: 14px; }

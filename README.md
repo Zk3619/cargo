@@ -302,13 +302,18 @@ one after another, then all three at once:
 
 | Command set | Stock cargo | This fork |
 |---|---:|---:|
-| Sequential `check` → `build` → `test --no-run` | 5.29 s | 2.74 s |
-| Parallel `check` + `build` + `test --no-run` | 0.31 s | 0.97 s |
+| Sequential `check` → `build` → `test --no-run` | 0.47 s | 1.40 s |
+| Parallel `check` + `build` + `test --no-run` | 0.32 s | 0.95 s |
 
 `check` and `build`/`test` write to different build units, so this fork lets
 `check` run beside them; stock Cargo queues all three on one build-dir lock.
-Both columns are warm here, so the point of the change is that they do not
-block each other rather than a large cold-start speedup.
+
+On a *warm* worktree this fork is still slower per command, and the parallel
+row is slower for it: a no-op command rehashes the workspace's path crates
+(content keys for the shared units) and runs the build-dir bookkeeping, which
+stock Cargo skips. That is the price of the shared-unit cache that makes a
+*fresh* worktree reuse everything (right-hand column above); on cold builds
+the gap disappears.
 
 ### Cross-project reuse on this machine
 
@@ -324,6 +329,26 @@ Two projects in different directories with the same dependencies and
 Stock rebuilds all 34 packages in the second project; the fork reuses them
 from its machine-wide `shared-deps` cache and compiles only the 2 local
 crates, about 6× faster.
+
+### Large workspace (520 crates)
+
+A synthetic workspace of 520 path crates on this machine (Windows 11, Intel
+i9-13980HX, Rust 1.99.1; stock cargo 1.99.1 vs this fork as a release build),
+three fresh worktrees of the same commit, each built once. The first crate
+pulls in the same registry dependencies as above; the rest form a layered
+graph over the earlier crates.
+
+| | Stock cargo | This fork |
+|---|---:|---:|
+| Worktree 1 | 124.93 s | 134.12 s |
+| Worktree 2 | 125.53 s | 10.61 s |
+| Worktree 3 | 138.85 s | 11.49 s |
+| Disk after all three (inodes counted once) | 990 MB | 275 MB |
+
+Stock Cargo recompiles all 520 crates in every worktree. The fork compiles
+them once (the first build is slightly slower because of the shared-dir
+bookkeeping) and reuses them from worktree 2 on: about 12× faster per build
+and 3.6× less disk.
 
 ### Reference numbers (from the upstream fork, 8-core Apple Silicon Mac, Rust 1.99)
 
@@ -375,6 +400,12 @@ This fork builds on:
 - **[rust-lang/cargo](https://github.com/rust-lang/cargo)** — the Cargo team
   and every contributor: Cargo itself, its test suite, and the behaviour this
   fork keeps unchanged by default. This repository tracks it.
+- **[huacnlee/cargo](https://github.com/huacnlee/cargo)** — the fork this
+  repository and its website are forked from: the one-shared-build-dir-per-
+  project idea, the machine-wide `shared-deps` cache, content-keyed workspace
+  units, fine-grained locking, and the `-Zremap-cwd-prefix` trick that lets
+  worktrees share incremental caches. Its published nsh measurements are kept
+  above as reference numbers.
 
 ## License
 
