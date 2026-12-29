@@ -53,27 +53,44 @@ fn add_deps_for_unit(
         return Ok(());
     }
 
-    // units representing the execution of a build script don't actually
-    // generate a dep info file, so we just keep on going below
+    // units representing the execution of a build script do not generate a
+    // dep info file, so we just keep on going below
     if !unit.mode.is_run_custom_build() {
-        // Add dependencies from rustc dep-info output (stored in fingerprint directory)
-        let dep_info_loc = fingerprint::dep_info_loc(build_runner, unit);
-        if let Some(paths) = fingerprint::parse_dep_info(
-            unit.pkg.root(),
-            &build_runner.files().unit_build_root(unit),
-            build_runner.bcx.ws.root(),
-            &dep_info_loc,
-        )? {
-            for path in paths.files.into_keys() {
-                deps.insert(path);
+        // Add dependencies from rustc dep-info output (stored in fingerprint
+        // directory). Parse each unit's file once, not once per root that
+        // reaches it: a workspace whose many roots share a dependency would
+        // otherwise parse that dependency's file again for every root.
+        let parsed = match build_runner.dep_info_cache.get(unit) {
+            Some(cached) => cached.clone(),
+            None => {
+                let dep_info_loc = fingerprint::dep_info_loc(build_runner, unit);
+                let parsed = fingerprint::parse_dep_info(
+                    unit.pkg.root(),
+                    &build_runner.files().unit_build_root(unit),
+                    build_runner.bcx.ws.root(),
+                    &dep_info_loc,
+                )?
+                .map(|paths| paths.files.into_keys().collect::<BTreeSet<_>>());
+                build_runner
+                    .dep_info_cache
+                    .insert(unit.clone(), parsed.clone());
+                parsed
             }
-        } else {
-            debug!(
-                "can't find dep_info for {:?} {}",
-                unit.pkg.package_id(),
-                unit.target
-            );
-            return Err(internal("dep_info missing"));
+        };
+        match parsed {
+            Some(paths) => {
+                for path in paths {
+                    deps.insert(path);
+                }
+            }
+            None => {
+                debug!(
+                    "can't find dep_info for {:?} {}",
+                    unit.pkg.package_id(),
+                    unit.target
+                );
+                return Err(internal("dep_info missing"));
+            }
         }
     }
 

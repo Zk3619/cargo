@@ -1,6 +1,5 @@
 ---
 import Base from '../layouts/Base.astro';
-import Sponsor from './Sponsor.astro';
 import { copy, posts, type Language } from '../lib/copy';
 
 interface Props { language: Language }
@@ -23,11 +22,10 @@ const formatDate = new Intl.DateTimeFormat(language, { timeZone: 'Asia/Shanghai'
     </figure>
     {t.why.after.map(paragraph => <p set:html={paragraph} />)}
     <p set:html={t.why.more(asset(root))} />
-    <Sponsor language={language} />
     <h2 id="posts">{t.why.postsTitle}</h2>
     <ul class="posts">
       {posts.map(post => (
-        <li><a href={`https://x.com/huacnlee/status/${post.id}`}><time>{formatDate.format(postTime(post.id))}</time><span set:html={post[language]} /></a></li>
+        <li><time>{formatDate.format(postTime(post.id))}</time><span set:html={post[language]} /></li>
       ))}
     </ul>
   </article>

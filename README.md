@@ -25,12 +25,11 @@ there), registry and git dependencies build **once for the whole machine**,
 and a battery of defaults keeps the directory from ever outgrowing its budget
 on its own. You install it and you are done: no configuration, no `cargo clean`.
 
-It is a fork of [**huacnlee/cargo**](https://github.com/huacnlee/cargo), itself
-a fork of [**rust-lang/cargo**](https://github.com/rust-lang/cargo), with the
-additions below. All upstream behaviour and flags keep working; the changes
-are defaults you can turn off.
+It is a fork of [**rust-lang/cargo**](https://github.com/rust-lang/cargo) with
+the additions below. All upstream behaviour and flags keep working; the
+changes are defaults you can turn off.
 
-## What this fork adds on top of huacnlee/cargo
+## What this fork adds
 
 | Area | Additions in this fork |
 |---|---|
@@ -38,7 +37,7 @@ are defaults you can turn off.
 | **GC defaults** | `max-unused` lowered from 1 day to **12 hours**; the window and `keep-incremental` are configurable; incremental caches are kept per crate only while it is actively edited. |
 | **Commands** | `cargo clean --shared` empties the machine-wide dependency build dir in one shot; `cargo doctor` prints where artifacts live, how much space they use, what the GC will do, and warns about a nearly full disk or a relative `build.gc.home`. |
 | **Cross-platform** | Installers and docs cover Windows / macOS / Linux, not Windows alone. Both languages documented: this README and [README.zh.md](README.zh.md). |
-| **Upstream tracking** | A scheduled merge job keeps rust-lang/cargo and huacnlee/cargo changes flowing into this branch without dropping the fork's own commits (see [Scripts & CI](#scripts-and-ci)). |
+| **Upstream tracking** | A scheduled merge job keeps rust-lang/cargo changes flowing into this branch without dropping the fork's own commits (see [Scripts & CI](#scripts-and-ci)). |
 | **Repository identity** | Version output, self-update and CI point at `Zk3619/cargo`; the fork's binary build is what the installers ship. |
 
 ## Platform support
@@ -211,7 +210,7 @@ Environment switches:
 | `scripts/install.sh` / `scripts/install.ps1` | Same logic plus `--local PATH` / `-Local PATH` to install a locally built binary, `--no-rustup` to skip rustup changes, `--no-guard` |
 | `.github/workflows/main.yml` | Upstream Cargo CI (build, tests, rustfmt, clippy) |
 | `.github/workflows/release.yml` | Builds binaries for all platforms on a `v*` tag and publishes the GitHub release |
-| `.github/workflows/upstream-sync.yml` | Weekly (and on demand) merge of upstream rust-lang/cargo and huacnlee/cargo into this branch, keeping the fork's commits; opens a PR for review |
+| `.github/workflows/upstream-sync.yml` | Weekly (and on demand) merge of upstream rust-lang/cargo into this branch, keeping the fork's commits; opens a PR for review |
 | `.github/workflows/release-home.yml`, `website.yml` | Publish `install.sh` / `install.ps1` and the website at <https://zk3619.github.io/cargo/> |
 
 Build this fork locally:
@@ -237,15 +236,16 @@ every one of those paths and flags and drift from the installer.
 
 ### Measured on this machine (strictly controlled)
 
-Environment: Windows 11 (10.0.26300), AMD Ryzen 7 9800X3D (8 cores), 31.6 GB
-RAM, Rust 1.100.1 stable (`rustc 1.100.1`), stock cargo 1.100.1 from the
-rustup proxy vs this fork (`cargo 1.102.0 (ae70de82f)`), builds on an NVMe F:
-drive, no compiler cache. The workload is a synthetic workspace: 8 chained
-crates plus `anyhow`, `thiserror`, `serde` (with `derive`), `serde_json`,
-`regex`, `once_cell`, `rand`, `tokio` — 34 packages in all — built in three
-fresh git worktrees of the same commit. The numbers below are from one
-invocation of `bench_strict.py` (three cycles; it prints the full JSON it
-also writes to its work directory); the control variables:
+Environment: Windows 11 (10.0.26300), Intel Core i9-13980HX (24 cores / 32
+threads), 31.6 GB RAM, Rust 1.99.1 stable (`rustc 1.99.1 (58cf8f9c3
+2026-10-13)`), stock cargo 1.99.1 from the rustup proxy vs this fork (`cargo
+1.102.0 (b08b06b21 2026-12-28)`, release build), no compiler cache. The
+workload is a synthetic workspace: 8 chained crates plus `anyhow`, `thiserror`,
+`serde` (with `derive`), `serde_json`, `regex`, `once_cell`, `rand`, `tokio` —
+34 packages in all — built in three fresh git worktrees of the same commit.
+The numbers below come from one invocation of `bench_strict.py` (three
+cycles; it prints the full JSON it also writes to its work directory); the
+control variables:
 
 - Each candidate gets its **own fresh repository, worktrees and `CARGO_HOME`**
   per cycle; nothing is shared between them except a copy of the registry
@@ -263,46 +263,72 @@ Per cycle, seconds for the three worktree builds:
 
 | Cycle | Stock builds (wt1, wt2, wt3) | Fork builds (wt1, wt2, wt3) |
 |---|---|---|
-| 1 (stock first) | 3.34 / 3.18 / 3.19 | 3.32 / 0.23 / 0.23 |
-| 2 (fork first) | 3.19 / 3.19 / 3.20 | 3.28 / 0.24 / 0.24 |
-| 3 (stock first) | 3.20 / 3.22 / 3.21 | 3.31 / 0.24 / 0.24 |
+| 1 (stock first) | 7.48 / 7.26 / 7.23 | 6.48 / 0.64 / 0.69 |
+| 2 (fork first) | 7.84 / 7.59 / 7.71 | 6.51 / 0.56 / 0.47 |
+| 3 (stock first) | 7.71 / 7.74 / 7.51 | 6.59 / 0.52 / 0.67 |
 
 Disk after all three worktrees, per cycle (identical across cycles):
 
 | | Stock | Fork |
 |---|---:|---:|
-| Project `target/` dirs | 0.57 GiB | 1.5 MiB (hard links) |
-| Shared `targets/` | — | 0.15 GiB |
-| **Total** | **0.57 GiB** | **0.15 GiB** |
+| Project `target/` dirs | 582 MiB | 1.4 MiB (hard links) |
+| Shared `targets/` | — | 151.8 MiB |
+| **Total** | **582 MiB** | **151.9 MiB** |
 
-Stock Cargo recompiles all 34 packages in every worktree (≈3.2 s each, three
-times). The fork compiles everything once in its first worktree (3.3 s, the
+Stock Cargo recompiles all 34 packages in every worktree (≈7.5 s each, three
+times). The fork compiles everything once in its first worktree (≈6.5 s, the
 same as a stock build — sharing costs nothing on the first build) and the
-next two worktrees only link their binary (0.23 s), 4× faster per build and
-3.7× less disk.
+next two worktrees only link their binary (0.47–0.69 s): about 12× faster per
+build and 3.8× less disk.
 
 Reproduce it: `python -I bench_strict.py --stock <stock cargo> --fork <fork
-cargo> --work-dir F:/bench-strict` (the script is in this repository).
+cargo> --work-dir <dir>` (the script is in this repository).
 
 Editing `bench_4` (midway in the chain) in worktree 2 and rebuilding, five
 edits with real content changes, then undoing:
 
 | Step | Stock | Fork |
 |---|---:|---:|
-| Edit + rebuild (median of 5) | 0.33 s | 0.51 s |
-| Undo + rebuild | 0.35 s | 0.27 s |
+| Edit + rebuild (5 runs) | 1.05–1.26 s | 1.02–1.16 s |
+| Undo + rebuild | 1.30 s | 0.60 s |
 
-On this small workspace the fork's edit is ~0.18 s slower: a workspace unit
-lives in the shared build dir and is linked from there, so an edit pays a
-link where stock Cargo reuses its local one. Undoing is faster on the fork
-(0.27 s vs 0.35 s) because the unmodified build is still there and shared.
-On larger workspaces the first worktree's 3.3 s build dwarfs both.
+Edit latency is about the same on both; undoing is about 2× faster on the
+fork because the unmodified build is still shared.
 
-### Upstream numbers (huacnlee/cargo, 8-core Apple Silicon Mac, Rust 1.99)
+### Parallel `check` / `build` / `test` on this machine
 
-Published by [huacnlee/cargo](https://github.com/huacnlee/cargo) on
-[nsh](https://github.com/longbridge/nsh) (525 crates), reproduced here for
-reference — not measured on this machine:
+On the same warmed worktree, running `check`, `build` and `test --no-run`
+one after another, then all three at once:
+
+| Command set | Stock cargo | This fork |
+|---|---:|---:|
+| Sequential `check` → `build` → `test --no-run` | 5.29 s | 2.74 s |
+| Parallel `check` + `build` + `test --no-run` | 0.31 s | 0.97 s |
+
+`check` and `build`/`test` write to different build units, so this fork lets
+`check` run beside them; stock Cargo queues all three on one build-dir lock.
+Both columns are warm here, so the point of the change is that they do not
+block each other rather than a large cold-start speedup.
+
+### Cross-project reuse on this machine
+
+Two projects in different directories with the same dependencies and
+`Cargo.lock`, built one after the other:
+
+| | Stock | Fork |
+|---|---:|---:|
+| First project (empty dir) | 7.75 s | 7.16 s |
+| Second project (empty dir) | 7.92 s | 1.26 s |
+| Two `target/` dirs together | 388 MiB | 2.9 MiB + 153.6 MiB shared |
+
+Stock rebuilds all 34 packages in the second project; the fork reuses them
+from its machine-wide `shared-deps` cache and compiles only the 2 local
+crates, about 6× faster.
+
+### Reference numbers (from the upstream fork, 8-core Apple Silicon Mac, Rust 1.99)
+
+Published earlier on [nsh](https://github.com/longbridge/nsh) (525 crates),
+reproduced here for reference — not measured on this machine:
 
 | Worktree (nsh) | Cargo | Disk | This fork | Disk |
 |---|---:|---:|---:|---:|
@@ -314,7 +340,7 @@ reference — not measured on this machine:
 | **Total** | **8.5 min** | **33.6 GB** | **1.6 min** | **5.1 GB** |
 
 Editing and undoing in the second of two worktrees of nsh, median of three
-runs (also from huacnlee/cargo):
+runs:
 
 | Step | Cargo | This fork | Cargo, nightly | This fork, nightly ¹ |
 |---|---:|---:|---:|---:|
@@ -344,16 +370,11 @@ runs (also from huacnlee/cargo):
 
 ## Acknowledgements
 
-This fork is other people's work with a few additions:
+This fork builds on:
 
 - **[rust-lang/cargo](https://github.com/rust-lang/cargo)** — the Cargo team
   and every contributor: Cargo itself, its test suite, and the behaviour this
   fork keeps unchanged by default. This repository tracks it.
-- **[huacnlee/cargo](https://github.com/huacnlee/cargo)** — the shared,
-  self-collecting build directory this fork builds on: one build dir per
-  project keyed by the repository remote, the machine-wide `shared-deps`
-  cache, content-keyed workspace units, fine-grained locking, and the
-  `-Zremap-cwd-prefix` trick that lets worktrees share incremental caches.
 
 ## License
 

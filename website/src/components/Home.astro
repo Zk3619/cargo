@@ -1,8 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Metrics from './Metrics.astro';
-import Sponsor from './Sponsor.astro';
-import { copy, metricRows, projectRows, worktrees, type Language } from '../lib/copy';
+import { copy, metricRows, projectRows, upstreamRows, worktrees, type Language } from '../lib/copy';
 
 interface Props { language: Language }
 const { language } = Astro.props;
@@ -62,7 +61,6 @@ const copyIcon = '\u{F018F}';
     <p class="sr-only" role="status" id="copy-status"></p>
     <p class="install-note" set:html={t.installNote} />
     <p class="install-note" set:html={t.updateNote} />
-    <Sponsor language={language} />
   </div>
 
   <section id="features">
@@ -138,6 +136,15 @@ const copyIcon = '\u{F018F}';
     </div>
     <p class="section-desc" style="margin-top:24px" set:html={t.measuredNote} />
     <Metrics language={language} text={t.metrics} numbers={metricRows} />
+    <p class="section-desc" style="margin-top:24px" set:html={t.upstreamNote} />
+    <table class="ref-table">
+      <thead><tr><th>Worktree</th><th>Stock</th><th>Disk</th><th>This fork</th><th>Disk</th></tr></thead>
+      <tbody>
+        {upstreamRows.map(r => (
+          <tr><td>{r.worktree}</td><td>{r.stock} s</td><td>{r.stockDisk} GB</td><td>{r.fork} s</td><td>{r.forkDisk} GB</td></tr>
+        ))}
+      </tbody>
+    </table>
   </section>
 
   <section id="projects">
@@ -175,5 +182,4 @@ enabled = true</pre>
     </details>
   </section>
 
-  <Sponsor language={language} />
 </Base>

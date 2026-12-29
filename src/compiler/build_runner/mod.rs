@@ -112,6 +112,9 @@ pub struct BuildRunner<'a, 'gctx> {
     /// Keeps other Cargos from building this checkout until the build ends.
     /// Declared last so that it is released after every other lock.
     _checkout_lock: Option<FileLock>,
+    /// What each unit's dep-info file says, so that the dep-info of several
+    /// roots does not parse the same unit's file once per root.
+    pub dep_info_cache: HashMap<Unit, Option<BTreeSet<PathBuf>>>,
 }
 
 impl<'a, 'gctx> BuildRunner<'a, 'gctx> {
@@ -157,6 +160,7 @@ impl<'a, 'gctx> BuildRunner<'a, 'gctx> {
             shared_units: None,
             object_storage_outputs: BTreeSet::new(),
             _checkout_lock: None,
+            dep_info_cache: HashMap::default(),
         })
     }
 
@@ -164,7 +168,8 @@ impl<'a, 'gctx> BuildRunner<'a, 'gctx> {
     /// build-dir, shared-deps and unit lock: a Cargo that waits for the
     /// checkout holds none of them. See [`layout::lock_checkout`].
     fn lock_checkout(&mut self) -> CargoResult<()> {
-        if let Some((path, lock)) = layout::lock_checkout(self.bcx.ws)? {
+        let slot = layout::checkout_lock_slot(self.bcx.build_config.intent);
+        if let Some((path, lock)) = layout::lock_checkout(self.bcx.ws, slot)? {
             self.compilation.checkout_lock = Some(path);
             self._checkout_lock = lock;
         }

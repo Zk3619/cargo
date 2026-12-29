@@ -98,9 +98,9 @@ test('the theme persists across reload and language', async ({ page }) => {
 test('both languages render every measurement', async ({ page }) => {
   for (const route of ['./', './zh-CN/']) {
     await page.goto(route);
-    await expect(page.locator('.metric')).toHaveCount(7);
-    await expect(page.locator('.proof .stat-big strong').first()).toHaveText('5.1 GB');
-    await expect(page.locator('.col')).toHaveCount(10);
+    await expect(page.locator('.metric')).toHaveCount(6);
+    await expect(page.locator('.proof .stat-big strong').first()).toHaveText('0.1 GB');
+    await expect(page.locator('.col')).toHaveCount(6);
     await expect(page.locator('.changes li')).toHaveCount(14);
   }
 });
@@ -120,9 +120,8 @@ test('the screenshot loads and internal links resolve', async ({ page }) => {
 test('the background page lists my X posts, one line each', async ({ page }) => {
   for (const [route, first, text] of [['./why/', /^Sep 17/, 'disk space'], ['./zh-CN/why/', /^9月17日/, '磁盘占用']] as const) {
     await page.goto(route);
-    const posts = page.locator('.posts a');
+    const posts = page.locator('.posts li');
     await expect(posts).toHaveCount(allPosts.length);
-    await expect(posts.first()).toHaveAttribute('href', `https://x.com/huacnlee/status/${allPosts[0].id}`);
     await expect(posts.first().locator('time')).toHaveText(first);
     await expect(posts.first()).toContainText(text);
     const heights = await posts.evaluateAll(links => links.map(link => link.getBoundingClientRect().height));
@@ -130,44 +129,14 @@ test('the background page lists my X posts, one line each', async ({ page }) => 
   }
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('./why/');
-  const heights = await page.locator('.posts a').evaluateAll(links => links.map(link => link.getBoundingClientRect().height));
+  const heights = await page.locator('.posts li').evaluateAll(links => links.map(link => link.getBoundingClientRect().height));
   expect(new Set(heights).size).toBe(1);
-});
-
-test('every page asks for sponsorship with a visible button', async ({ page }) => {
-  for (const route of routes) {
-    await page.goto(route);
-    const button = page.locator('.sponsor .sponsor-button').first();
-    await expect(button).toBeVisible();
-    await expect(button).toHaveAttribute('href', 'https://github.com/sponsors/huacnlee');
-    for (const link of await page.locator('.sponsor-button').all()) await expect(link).toHaveAttribute('target', '_blank');
-    await expect(page.locator('.bar .sponsor-button')).toBeVisible();
-  }
 });
 
 test('the language and theme controls have no border', async ({ page }) => {
   await page.goto('./');
   await expect(page.locator('#language-toggle')).toHaveCSS('border-top-width', '0px');
   await expect(page.locator('#theme')).toHaveCSS('border-top-width', '0px');
-});
-
-test('the sponsor card follows the install section on the home page', async ({ page }) => {
-  for (const route of ['./', './zh-CN/']) {
-    await page.goto(route);
-    await expect(page.locator('.hero > .install ~ .sponsor')).toHaveCount(1);
-  }
-});
-
-test('the sponsor card is outlined green with a solid green button in every theme', async ({ page }) => {
-  await page.goto('./');
-  for (const [theme, color] of [['tokyo-night', 'rgb(158, 206, 106)'], ['catppuccin', 'rgb(166, 227, 161)'], ['flexoki-light', 'rgb(102, 128, 11)']]) {
-    await page.locator('#theme').selectOption(theme);
-    const card = page.locator('.sponsor').first();
-    await expect(card).toHaveCSS('border-top-color', color);
-    await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(card.locator('p')).toHaveCSS('color', color);
-    await expect(card.locator('.sponsor-button')).toHaveCSS('background-color', color);
-  }
 });
 
 test('Chinese headings have no trailing full stop', async ({ page }) => {

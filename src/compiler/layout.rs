@@ -118,7 +118,7 @@ use std::path::{Path, PathBuf};
 
 use cargo_util::paths;
 
-use crate::compiler::CompileTarget;
+use crate::compiler::{CompileTarget, UserIntent};
 use crate::util::flock::is_on_nfs_mount;
 use crate::util::{CargoResult, FileLock, Filesystem, short_hash, try_canonicalize};
 use crate::workspace::Workspace;
@@ -139,6 +139,20 @@ pub struct Layout {
 /// spawns, see [`lock_checkout`].
 pub const CHECKOUT_LOCK_ENV: &str = "__CARGO_FORK_CHECKOUT_LOCK";
 
+/// The checkout-lock slot a command takes.
+///
+/// `cargo check` writes only metadata, in build units of its own, so it runs
+/// beside the commands that codegen or run rustdoc. Those share one slot:
+/// they run the same build scripts, whose `OUT_DIR` must not be written by
+/// two Cargos at once. Two commands in the same slot still run one at a
+/// time.
+pub fn checkout_lock_slot(intent: UserIntent) -> &'static str {
+    match intent {
+        UserIntent::Check { .. } => "check",
+        _ => "build",
+    }
+}
+
 /// Takes the lock that lets one Cargo at a time build a checkout.
 ///
 /// Fine-grain locking lets Cargos of one build-dir hold shared locks on
@@ -153,7 +167,14 @@ pub const CHECKOUT_LOCK_ENV: &str = "__CARGO_FORK_CHECKOUT_LOCK";
 /// file path and the lock. The lock is `None` when a Cargo up the process
 /// tree, such as the one that runs this build's build script, holds it: it
 /// exports the path in [`CHECKOUT_LOCK_ENV`], and waiting for it would never end.
-pub fn lock_checkout(ws: &Workspace<'_>) -> CargoResult<Option<(PathBuf, Option<FileLock>)>> {
+///
+/// `slot` groups the unit locks of one kind of command: commands in
+/// different slots build the checkout together, while two of the same slot
+/// still run one at a time.
+pub fn lock_checkout(
+    ws: &Workspace<'_>,
+    slot: &str,
+) -> CargoResult<Option<(PathBuf, Option<FileLock>)>> {
     if !ws.gctx().cli_unstable().fine_grain_locking {
         return Ok(None);
     }
@@ -171,7 +192,7 @@ pub fn lock_checkout(ws: &Workspace<'_>) -> CargoResult<Option<(PathBuf, Option<
         return Ok(None);
     }
     let root = try_canonicalize(ws.root()).unwrap_or_else(|_| ws.root().to_path_buf());
-    let name = format!(".cargo-checkout-lock-{}", short_hash(&root));
+    let name = format!(".cargo-checkout-lock-{}-{}", short_hash(&root), slot);
     let path = build_root.as_path_unlocked().join(&name);
     if ws.gctx().get_env_os(CHECKOUT_LOCK_ENV) == Some(path.as_os_str()) {
         return Ok(Some((path, None)));

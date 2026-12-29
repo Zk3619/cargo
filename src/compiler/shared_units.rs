@@ -471,6 +471,14 @@ impl SharedUnits {
         let variants_dir = bcx.ws.build_dir().into_path_unlocked().join(VARIANTS_DIR);
 
         // The hash of each file of each eligible package.
+        // Hashes of files whose size and mtime did not change since a
+        // previous build are reused, so an edit hashes only the files it touched.
+        let cache_path = bcx
+            .ws
+            .build_dir()
+            .into_path_unlocked()
+            .join(HASH_CACHE_FILE);
+        let mut cache = HashCache::read(&cache_path);
         let mut packages: HashMap<PackageId, (FileTime, Vec<(PathBuf, u64)>)> = HashMap::default();
         let mut targets = HashMap::default();
         for unit in bcx.unit_graph.keys() {
@@ -481,7 +489,7 @@ impl SharedUnits {
             }
             let (hashed_at, files) = match packages.entry(id) {
                 Entry::Occupied(e) => e.into_mut(),
-                Entry::Vacant(e) => e.insert(hash_files(&unit.pkg, gctx)?),
+                Entry::Vacant(e) => e.insert(hash_files(&unit.pkg, gctx, &mut cache)?),
             };
             let own = files
                 .iter()
@@ -502,6 +510,11 @@ impl SharedUnits {
                     hashed_at: *hashed_at,
                 },
             );
+        }
+        if cache.changed {
+            if let Err(e) = cache.write(&cache_path) {
+                debug!("failed to write {}: {e:#}", cache_path.display());
+            }
         }
         debug!("keying {} path targets by content", targets.len());
         Ok(Some(SharedUnits {
@@ -765,8 +778,125 @@ fn checkout_root(ws_root: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-/// Hashes the files of a path package.
-fn hash_files(pkg: &Package, gctx: &GlobalContext) -> CargoResult<(FileTime, Vec<(PathBuf, u64)>)> {
+/// The stamp a file hash was taken at: its size and modification time, in
+/// nanoseconds. `None` when they cannot be read, in which case the hash is
+/// not reused.
+type FileStamp = (u64, i64, u32);
+
+/// The hash of one file, and the stamp it was taken at.
+#[derive(Serialize, Deserialize)]
+struct FileHash {
+    stamp: Option<FileStamp>,
+    hash: u64,
+}
+
+/// How new a stamp is: its modification time, then its size, so that two
+/// stamps of the same file can be ordered. Used to keep the newer entry
+/// when two Cargos merge their hashes into the cache.
+fn stamp_order(stamp: Option<FileStamp>) -> Option<(i64, u32, u64)> {
+    stamp.map(|stamp| (stamp.1, stamp.2, stamp.0))
+}
+
+/// Remembers the hash of each file of the workspace's packages from one build
+/// to the next, so that a build that changes nothing reads only the files
+/// that changed.
+///
+/// A file is rehashed when its size or modification time differs from the
+/// stamp its hash was taken at, as Cargo's own freshness check trusts those
+/// too. The stamp keeps nanoseconds, so an edit in the same second is seen.
+#[derive(Serialize, Deserialize, Default)]
+struct HashCache {
+    files: HashMap<PathBuf, FileHash>,
+
+    /// Whether `hash` added or updated an entry, so that a build that
+    /// changed nothing leaves the cache file, and the GC sees it age.
+    #[serde(skip)]
+    changed: bool,
+}
+
+/// The cache of file hashes, in the build-dir shared by the checkouts of a
+/// project so that they reuse each other's hashes.
+pub(crate) const HASH_CACHE_FILE: &str = ".cargo-content-hashes";
+
+impl HashCache {
+    fn read(path: &Path) -> HashCache {
+        fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes the cache, keeping what another Cargo wrote since this one
+    /// read it. Two Cargos of one checkout build at the same time (`check`
+    /// beside `build`), so both write this file; merging the entries on
+    /// disk keeps the hashes each of them computed.
+    fn write(&self, path: &Path) -> CargoResult<()> {
+        paths::create_dir_all(path.parent().expect("a cache is in a directory"))?;
+        let mut merged = HashCache::read(path);
+        for (file, hash) in &self.files {
+            let ours = stamp_order(hash.stamp);
+            let theirs = merged.files.get(file).and_then(|old| old.stamp);
+            let theirs = stamp_order(theirs);
+            // Keep whichever stamp is newer. Without a stamp the entry is
+            // not reused, so only add it when the file is absent.
+            let replace = match (ours, theirs) {
+                (Some(ours), Some(theirs)) => ours >= theirs,
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => !merged.files.contains_key(file),
+            };
+            if replace {
+                merged.files.insert(
+                    file.clone(),
+                    FileHash {
+                        stamp: hash.stamp,
+                        hash: hash.hash,
+                    },
+                );
+            }
+        }
+        paths::write_atomic(path, serde_json::to_vec(&merged)?)
+    }
+
+    fn stamp(file: &Path) -> Option<FileStamp> {
+        let meta = fs::metadata(file).ok()?;
+        let mtime = FileTime::from_last_modification_time(&meta);
+        Some((meta.len(), mtime.unix_seconds(), mtime.nanoseconds()))
+    }
+
+    /// The hash of `file`, and its stamp: taken from the cache when the
+    /// stamp is unchanged, computed otherwise.
+    fn hash(&mut self, file: &Path) -> CargoResult<(Option<FileStamp>, u64)> {
+        let stamp = Self::stamp(file);
+        if let Some(stamp) = stamp
+            && let Some(cached) = self.files.get(file)
+            && cached.stamp == Some(stamp)
+        {
+            return Ok((Some(stamp), cached.hash));
+        }
+        let mut hasher = StableHasher::new();
+        paths::read_bytes(file)?.hash(&mut hasher);
+        let hash = Hasher::finish(&hasher);
+        if let Some(stamp) = stamp {
+            self.files.insert(
+                file.to_path_buf(),
+                FileHash {
+                    stamp: Some(stamp),
+                    hash,
+                },
+            );
+            self.changed = true;
+        }
+        Ok((stamp, hash))
+    }
+}
+
+/// Hashes the files of a path package, reusing `cache` for unchanged files.
+fn hash_files(
+    pkg: &Package,
+    gctx: &GlobalContext,
+    cache: &mut HashCache,
+) -> CargoResult<(FileTime, Vec<(PathBuf, u64)>)> {
     let hashed_at = FileTime::now();
     let mut files = Vec::new();
     for entry in crate::sources::path::list_files(pkg, gctx)? {
@@ -774,9 +904,8 @@ fn hash_files(pkg: &Package, gctx: &GlobalContext) -> CargoResult<(FileTime, Vec
             continue;
         }
         let file = entry.into_path_buf();
-        let mut hasher = StableHasher::new();
-        paths::read_bytes(&file)?.hash(&mut hasher);
-        files.push((file, Hasher::finish(&hasher)));
+        let (_, hash) = cache.hash(&file)?;
+        files.push((file, hash));
     }
     files.sort();
     Ok((hashed_at, files))

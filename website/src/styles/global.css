@@ -143,29 +143,14 @@ section > h2 { font-size: 1.5rem; }
 .prose h2 { font-size: 1.5rem; margin: 56px 0 8px; }
 .prose p { color: var(--color-text-secondary); font-size: 15px; line-height: 1.8; margin: 16px 0; text-wrap: pretty; }
 .posts { margin: 16px 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.9; }
-.posts a { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 12px; color: var(--color-text-secondary); text-decoration: none; }
-.posts a:hover { color: var(--color-text); }
+.posts li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 12px; color: var(--color-text-secondary); }
 .posts time { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .posts span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .posts strong { color: var(--color-brand); font-weight: 600; }
 .posts code { background: none; padding: 0; font-size: inherit; }
 .prose .shot { margin: 24px 0; }
 
-/* Sponsor: a green outlined card with a solid green button, in every theme. */
 .bar-links { align-items: center; }
-.bar a.sponsor-button { color: var(--t-green-ink); }
-.sponsor-button {
-  display: inline-flex; align-items: center; height: 32px; padding: 0 12px; flex: none;
-  background: var(--t-green); color: var(--t-green-ink); border: 1px solid var(--t-green); font-weight: 600; text-decoration: none;
-  transition: background 150ms ease-out;
-}
-.sponsor-button:hover { background: color-mix(in oklab, var(--t-green), white 14%); }
-.sponsor {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px;
-  margin: 24px 0; padding: 16px 20px; border: 1px solid var(--t-green);
-}
-.sponsor p, .prose .sponsor p { margin: 0; color: var(--t-green); font-size: 16px; font-weight: 600; font-family: var(--font-sans); }
-.sponsor .sponsor-button { height: 36px; padding: 0 16px; font-size: 14px; }
 
 /* Disk screenshot */
 .shot { margin: 0 0 24px; }
@@ -250,3 +235,9 @@ footer p.more-projects { border-top: 0; padding-top: 8px; }
   .proof { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+
+/* Reference table (upstream numbers) */
+.ref-table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px; color: var(--color-text-secondary); }
+.ref-table th, .ref-table td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--t-ring); font-variant-numeric: tabular-nums; }
+.ref-table th:first-child, .ref-table td:first-child { text-align: left; }
+.ref-table th { color: var(--color-text); font-weight: 600; }

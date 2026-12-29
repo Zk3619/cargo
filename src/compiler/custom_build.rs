@@ -775,7 +775,10 @@ fn build_work(
         return Ok(job);
     }
     match lock {
-        Some(lock) if build_runner.files().is_shared_unit(unit) => {
+        Some(lock)
+            if build_runner.files().is_shared_unit(unit)
+                || build_runner.files().is_content_keyed(unit) =>
+        {
             job.before(run_or_reuse(build_runner, unit, lock, dirty)?);
             job.after(super::downgrade_lock_to_shared(lock.clone()));
         }

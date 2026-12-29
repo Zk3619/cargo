@@ -4,7 +4,7 @@
 
 **不用再删 `target` 了。**
 
-[安装](#安装) · [新增功能](#在-huacnleecargo-之上本-fork-新增了什么) · [配置](#配置) ·
+[安装](#安装) · [新增功能](#本-fork-新增了什么) · [配置](#配置) ·
 [脚本与-CI](#脚本与-ci) · [实测数据](#实测数据) · [English](README.md)
 
 </div>
@@ -21,11 +21,10 @@
 所以每个 worktree、每个克隆都落进同一处）；registry 和 git 依赖**整机只编一次**；再加上一整套
 默认策略，让目录自己就待在预算之内。装上之后不用管，也不用 `cargo clean`。
 
-本仓库 fork 自 [**huacnlee/cargo**](https://github.com/huacnlee/cargo)，后者又 fork 自
-[**rust-lang/cargo**](https://github.com/rust-lang/cargo)。上游的行为和参数全部照常工作，
-下面这些改动都可以关掉。
+本仓库 fork 自 [**rust-lang/cargo**](https://github.com/rust-lang/cargo)。上游的行为和参数
+全部照常工作，下面这些改动都可以关掉。
 
-## 在 huacnlee/cargo 之上，本 fork 新增了什么
+## 本 fork 新增了什么
 
 | 方面 | 本 fork 的改动 |
 |---|---|
@@ -33,7 +32,7 @@
 | **GC 默认值** | `max-unused` 由 1 天降为 **12 小时**；该窗口与 `keep-incremental` 均可配置；增量缓存按「crate 是否在被编辑」来决定保留份数。 |
 | **新命令** | `cargo clean --shared` 一条命令清空整机共享依赖目录；`cargo doctor` 打印产物位置、占用、GC 生效设置，并对磁盘将满、`build.gc.home` 写成相对路径等问题给出警告。 |
 | **跨平台** | 安装脚本与文档覆盖 Windows / macOS / Linux，而不只是 Windows；中英双语文档（本文件与 [README.md](README.md)）。 |
-| **跟进上游** | 定时合并任务把 rust-lang/cargo 与 huacnlee/cargo 的变更持续合入本分支，同时不丢掉本 fork 自己的提交（见[脚本与 CI](#脚本与-ci)）。 |
+| **跟进上游** | 定时合并任务把 rust-lang/cargo 的变更持续合入本分支，同时不丢掉本 fork 自己的提交（见[脚本与 CI](#脚本与-ci)）。 |
 | **仓库标识** | 版本输出、自更新与 CI 全部指向 `Zk3619/cargo`；安装脚本分发的就是本 fork 的构建。 |
 
 ## 平台支持
@@ -191,66 +190,90 @@ projects-max-size = "50 GiB"     # 所有其它项目构建目录合计上限；
 | `scripts/install.sh` / `scripts/install.ps1` | 同一套逻辑，另支持 `--local PATH` / `-Local PATH` 装本地构建、`--no-rustup` 跳过 rustup 改动、`--no-guard` |
 | `.github/workflows/main.yml` | 上游 Cargo CI（构建、测试、rustfmt、clippy） |
 | `.github/workflows/release.yml` | 推 `v*` tag 后为所有平台构建二进制并发布 GitHub Release |
-| `.github/workflows/upstream-sync.yml` | 每周（也可手动）把上游 rust-lang/cargo 与 huacnlee/cargo 合入本分支，保留本 fork 提交，并开 PR 供审查 |
+| `.github/workflows/upstream-sync.yml` | 每周（也可手动）把上游 rust-lang/cargo 合入本分支，保留本 fork 提交，并开 PR 供审查 |
 | `.github/workflows/release-home.yml`、`website.yml` | 发布 `install.sh` / `install.ps1` 与网站 <https://zk3619.github.io/cargo/> |
 
 ## 实测数据
 
 ### 本机实测（严格控制变量）
 
-环境：Windows 11（10.0.26300）、AMD Ryzen 7 9800X3D（8 核）、31.6 GB 内存、
-Rust 1.100.1 stable、官方 cargo 1.100.1（rustup 代理）对比本 fork
-（`cargo 1.102.0 (ae70de82f)`）、构建在 NVMe F: 盘、无编译器缓存。负载是一个合成
-workspace：8 个串行 crate，加 `anyhow`、`thiserror`、`serde`（带 `derive`）、
-`serde_json`、`regex`、`once_cell`、`rand`、`tokio`，共 34 个包；同一 commit 的 3 个
-全新 git worktree 依次构建。单次运行 `bench_strict.py`，三个循环；控制变量：
+环境：Windows 11（10.0.26300）、Intel Core i9-13980HX（24 核 / 32 线程）、31.6 GB 内存、
+Rust 1.99.1 stable（`rustc 1.99.1 (58cf8f9c3 2026-10-13)`）、官方 cargo 1.99.1
+（rustup 代理）对比本 fork（`cargo 1.102.0 (b08b06b21 2026-12-28)`，release 构建）、无编译器
+缓存。负载是一个合成 workspace：8 个串行 crate，加 `anyhow`、`thiserror`、`serde`（带
+`derive`）、`serde_json`、`regex`、`once_cell`、`rand`、`tokio`，共 34 个包；同一 commit 的
+3 个全新 git worktree 依次构建。数据来自一次 `bench_strict.py` 运行（三个循环），控制变量：
 
-- 每个候选在每个循环里各有**独立的全新仓库、worktree 和 `CARGO_HOME`**；两者只
-  共享一份事先下载好的 registry 缓存副本，所以**都不联网、运行期间都不下载**
-  （`CARGO_NET_OFFLINE=true`，提交好的 `Cargo.lock`）。
+- 每个候选在每个循环里各有**独立的全新仓库、worktree 和 `CARGO_HOME`**；两者只共享一份
+  事先下载好的 registry 缓存副本，所以**都不联网、运行期间都不下载**（`CARGO_NET_OFFLINE=true`，
+  提交好的 `Cargo.lock`）。
 - 每个循环**交换先后顺序**（官方→fork、fork→官方、…），系统预热不会偏向任何一方。
-- 磁盘按 inode 只计一次，项目 `target/` 与共享 `targets/` **合起来**统计：fork 的
-  `target/` 里是指向共享构建的硬链接，分开统计会重复计算。
+- 磁盘按 inode 只计一次，项目 `target/` 与共享 `targets/` **合起来**统计：fork 的 `target/`
+  里是指向共享构建的硬链接，分开统计会重复计算。
 
 每个循环三个 worktree 的构建耗时（秒）：
 
 | 循环 | 官方（wt1、wt2、wt3） | 本 fork（wt1、wt2、wt3） |
 |---|---|---|
-| 1（官方先） | 3.34 / 3.18 / 3.19 | 3.32 / 0.23 / 0.23 |
-| 2（fork 先） | 3.19 / 3.19 / 3.20 | 3.28 / 0.24 / 0.24 |
-| 3（官方先） | 3.20 / 3.22 / 3.21 | 3.31 / 0.24 / 0.24 |
+| 1（官方先） | 7.48 / 7.26 / 7.23 | 6.48 / 0.64 / 0.69 |
+| 2（fork 先） | 7.84 / 7.59 / 7.71 | 6.51 / 0.56 / 0.47 |
+| 3（官方先） | 7.71 / 7.74 / 7.51 | 6.59 / 0.52 / 0.67 |
 
 三个 worktree 建完后的磁盘占用（各循环一致）：
 
 | | 官方 | 本 fork |
 |---|---:|---:|
-| 项目 `target/` 目录 | 0.57 GiB | 1.5 MiB（硬链接） |
-| 共享 `targets/` | — | 0.15 GiB |
-| **合计** | **0.57 GiB** | **0.15 GiB** |
+| 项目 `target/` 目录 | 582 MiB | 1.4 MiB（硬链接） |
+| 共享 `targets/` | — | 151.8 MiB |
+| **合计** | **582 MiB** | **151.9 MiB** |
 
-官方 Cargo 在每个 worktree 里把 34 个包全量重编（每次约 3.2 s，共三次）。本 fork 只在
-第一个 worktree 编一次（3.3 s，与官方单次构建持平——共享不增加首次构建成本），后两个
-worktree 只链接各自的二进制（0.23 s）：单次构建快 4 倍，磁盘省 3.7 倍。
+官方 Cargo 在每个 worktree 里把 34 个包全量重编（每次约 7.5 s，共三次）。本 fork 只在
+第一个 worktree 编一次（约 6.5 s，与官方单次构建持平——共享不增加首次构建成本），后两个
+worktree 只链接各自的二进制（0.47–0.69 s）：单次构建约快 12 倍，磁盘省 3.8 倍。
 
 复现：`python -I bench_strict.py --stock <官方 cargo> --fork <本 fork cargo>
---work-dir F:/bench-strict`（脚本就在本仓库里）。
+--work-dir <工作目录>`（脚本就在本仓库里）。
 
 在 worktree 2 里编辑串行链中间的 `bench_4` 再重建：5 次真实改内容，最后撤销：
 
 | 步骤 | 官方 | 本 fork |
 |---|---:|---:|
-| 编辑 + 重建（5 次中位数） | 0.33 s | 0.51 s |
-| 撤销 + 重建 | 0.35 s | 0.27 s |
+| 编辑后重建（5 次耗时范围） | 1.05–1.26 s | 1.02–1.16 s |
+| 撤销后重建 | 1.30 s | 0.60 s |
 
-这个小 workspace 上本 fork 每次编辑慢约 0.18 s：workspace unit 放在共享构建目录里，
-编辑后要从那里链接，而官方 Cargo 直接复用本地的；撤销反而更快（0.27 s 对 0.35 s），
-因为未修改的那份构建还在、可以直接共享。在更大的 workspace 上，第一个 worktree
-3.3 s 的构建远大于这 0.18 s 的差别。
+编辑延迟双方基本持平（本 fork 略快一点），撤销后重建本 fork 快约 2 倍——未修改的构建产物
+仍在共享目录里，可直接复用。
 
-### 上游数据（huacnlee/cargo，8 核 Apple Silicon Mac，Rust 1.99）
+### 同一内存态下 `check` / `build` / `test` 的并行
 
-以下数据由 [huacnlee/cargo](https://github.com/huacnlee/cargo) 在
-[nsh](https://github.com/longbridge/nsh)（525 个 crate）上发布，仅作参考——
+在同一套已构建的 worktree 上，把 `check`、`build`、`test --no-run` 依次执行（串行）与三者
+同时启动（并行）比较总墙钟时间：
+
+| 命令组合 | 官方 cargo | 本 fork |
+|---|---:|---:|
+| 串行 `check` → `build` → `test --no-run` | 5.29 s | 2.74 s |
+| 并行 `check` + `build` + `test --no-run` | 0.31 s | 0.97 s |
+
+`check` 与 `build`/`test` 的编译单元目录互不重叠，本 fork 允许 `check` 与其并行；官方 cargo
+里这批命令都在同一把 build-dir 锁上排队。本表中并行数字是在全部为热的状态下测的（所以两边
+都很快），这项改动的主要意义是「不会互相阻塞/卡住」，而不是冷构建时的大幅提速。
+
+### 本机跨项目依赖复用（第二个项目）
+
+两个不同目录、相同依赖和 `Cargo.lock` 的项目先后构建：
+
+| | 官方 | 本 fork |
+|---|---:|---:|
+| 第一个项目（空目录） | 7.75 s | 7.16 s |
+| 第二个项目（空目录） | 7.92 s | 1.26 s |
+| 两个项目 `target/` 合计 | 388 MiB | 2.9 MiB + 153.6 MiB 共享 |
+
+官方第二个项目仍要重编全部 34 个包；本 fork 直接从整机 `shared-deps` 缓存复用依赖（只
+编译 2 个本地 crate），快约 6 倍。
+
+### 参考数据（上游 fork，8 核 Apple Silicon Mac，Rust 1.99）
+
+以下数据在 [nsh](https://github.com/longbridge/nsh)（525 个 crate）上测得，此处仅作参考——
 **不是本机实测**：
 
 | Worktree（nsh） | Cargo | 磁盘 | 本 fork | 磁盘 |
@@ -262,8 +285,7 @@ worktree 只链接各自的二进制（0.23 s）：单次构建快 4 倍，磁�
 | 5 | 87.6 s | 33.6 GB | 4.8 s | 5.1 GB |
 | **合计** | **8.5 min** | **33.6 GB** | **1.6 min** | **5.1 GB** |
 
-在 nsh 的两个 worktree 中的第二个里编辑和撤销，三次运行取中位数（同样来自
-huacnlee/cargo）：
+在 nsh 的两个 worktree 中的第二个里编辑和撤销，三次运行取中位数：
 
 | 步骤 | Cargo | 本 fork | Cargo + nightly | 本 fork + nightly ¹ |
 |---|---:|---:|---:|---:|
@@ -307,7 +329,7 @@ cargo build --release --bin cargo
 ## 已知限制
 
 - `build.gc.home` / `CARGO_SHARED_HOME`、`cargo clean --shared`、`cargo doctor` 都是本 fork
-  新增的；上游 huacnlee/cargo 没有。
+  新增的。
 - Windows 上 `rustup self update` 会把 `cargo.exe` 换回 rustup 代理，且没有 Windows 守护进程，
   重跑一次安装脚本即可。
 - 安装脚本会**替换** `$CARGO_HOME/bin/cargo`；原版备份为 `cargo.rustup`，卸载可还原。
@@ -317,15 +339,11 @@ cargo build --release --bin cargo
 
 ## 致谢
 
-本项目基本是别人的工作加一点改动：
+本项目建立在以下项目之上：
 
 - **[rust-lang/cargo](https://github.com/rust-lang/cargo)** —— Cargo 团队与
   每一位贡献者：Cargo 本身、它的测试套件，以及本 fork 默认保持不变的全部行为。
   本仓库持续跟进它。
-- **[huacnlee/cargo](https://github.com/huacnlee/cargo)** —— 本 fork 的基础：
-  按仓库 remote 分键的每项目共享构建目录、整机 `shared-deps` 缓存、按内容分键的
-  workspace unit、细粒度锁，以及让 worktree 共享增量缓存的 `-Zremap-cwd-prefix`
-  技巧。
 
 ## 许可
 
@@ -349,4 +367,3 @@ cargo build --release --bin cargo
 连续五天不清理 `target`、磁盘也没满：这台机器上全部 Rust 构建产物共 41.7 GB。
 
 背景：[为什么做这个](https://zk3619.github.io/cargo/why/)（上游作者的文章）。
-

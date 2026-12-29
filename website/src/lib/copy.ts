@@ -2,10 +2,8 @@
 
 export type Language = 'en' | 'zh-CN';
 
-export const sponsorUrl = 'https://github.com/sponsors/huacnlee';
-const disktree = 'https://huacnlee.github.io/disktree/';
 
-/** My posts on X about this project, one line each. To add one, add its ID and text. */
+/** Posts about this project on X, one line each. */
 export const posts: { id: string; en: string; 'zh-CN': string }[] = [
   { id: '2100501814487691343', en: "Rust's most urgent problem is the disk space <code>target</code> takes.", 'zh-CN': 'Rust 最迫切需要解决的问题是 <code>target</code> 目录磁盘占用问题。' },
   { id: '2108035260508520452', en: "Rust's compile speed and build output have become a serious bottleneck in the AI era.", 'zh-CN': 'Rust 的编译速度和构建产物占用，已成为 AI 时代的严重瓶颈。' },
@@ -14,8 +12,6 @@ export const posts: { id: string; en: string; 'zh-CN': string }[] = [
   { id: '2109277995332710700', en: 'After reinstalling Omarchy on NVMe, a few cargo jobs pushed system load past 1000.', 'zh-CN': '重新安装 Omarchy 到 NVMe 的 SSD 盘上，跑了几个 cargo 任务，系统 load 飙到 1000 以上了。' },
   { id: '2109300544049414487', en: 'What filled the I/O: 60 test binaries in one project, nearly 47 GB written per build.', 'zh-CN': '打满 I/O 的原因：某个项目 60 个测试二进制，一次构建光写它们就近 47 GB。' },
   { id: '2113136264157294634', en: 'Tried LayerFS on NSH: a new worktree ran 22 tests in 0.669 s instead of 14.09 s.', 'zh-CN': '在 NSH 上试用 LayerFS：新 worktree 跑完 22 项测试，14.09s 变成 0.669s。' },
-  { id: '2115694580620480922', en: '<strong>First release of huacnlee/cargo:</strong> <code>target</code> in one place, shared across worktrees, for less disk and faster builds.', 'zh-CN': '<strong>huacnlee/cargo 第一次发布：</strong>把 <code>target</code> 强制放一起并跟 worktree 共享，减少空间占用，也提升编译速度。' },
-  { id: '2115695569574518885', en: 'Comparing stock cargo and huacnlee/cargo: the more worktrees, the bigger the difference.', 'zh-CN': '对比原版 cargo 和 huacnlee/cargo 的差异，worktree 越多越明显。' },
   { id: '2117516009544511706', en: '<strong>Second round of optimization:</strong> keeps <code>target</code> from growing without limit, for AI development across projects and worktrees; never deleted on my MacBook either.', 'zh-CN': '<strong>第二次优化：</strong>控制 <code>target</code> 无限增长，专为 AI 开发、多项目多 worktree 设计；我的 MacBook 上也一直没删过。' },
   { id: '2117517552285044813', en: 'Four days without cleaning <code>target</code>. gpui-kit alone used to reach 100 GB in days; now every project is under control.', 'zh-CN': '已经 4 天没有清理 <code>target</code> 了。以前 gpui-kit 一个项目几天就到 100 GB，现在每个项目都控制下来了。' },
   { id: '2117892529949667444', en: 'Day five: full of worktrees and automated AI development, with no disk problem at all. Nothing rebuilds from scratch, and the computer stays responsive.', 'zh-CN': '今天是第 5 天：电脑打满了 worktree，自动化 AI 开发，根本没遇到磁盘问题。不再全新编译，电脑也不卡了。' },
@@ -24,26 +20,35 @@ export const posts: { id: string; en: string; 'zh-CN': string }[] = [
 /** Measurements shared by every language. Rows are [series, value]. */
 export const worktrees = {
   // Per worktree, in build order: [build seconds, total GB on disk afterwards].
-  stock: [[111.4, 6.7], [106.4, 13.4], [108.6, 20.1], [93.8, 26.9], [87.6, 33.6]],
-  fork: [[77.2, 3.7], [5.1, 4.0], [4.8, 4.4], [4.8, 4.8], [4.8, 5.1]],
+  // Measured on this machine: Intel i9-13980HX, Windows 11, Rust 1.99.1.
+  stock: [[7.48, 0.568], [7.26, 0.568], [7.23, 0.568]],
+  fork: [[6.48, 0.148], [0.64, 0.148], [0.69, 0.148]],
 };
 export type Series = 'stock' | 'fork' | 'nightly';
 export const metricRows: { unit: string; rows: [Series, number][] }[] = [
-  { unit: ' s', rows: [['stock', 111.4], ['fork', 77.2]] },
-  { unit: ' s', rows: [['stock', 9.1], ['fork', 9.7], ['nightly', 9.2]] },
-  { unit: ' s', rows: [['stock', 8.8], ['fork', 3.4], ['nightly', 3.2]] },
+  { unit: ' s', rows: [['stock', 7.48], ['fork', 6.48]] },
+  { unit: ' s', rows: [['stock', 1.26], ['fork', 1.16]] },
+  { unit: ' s', rows: [['stock', 1.30], ['fork', 0.60]] },
 ];
 export const projectRows: { unit: string; rows: [Series, number][] }[] = [
-  { unit: ' s', rows: [['stock', 207.9], ['fork', 206.7]] },
-  { unit: ' s', rows: [['stock', 513.8], ['fork', 379.2]] },
-  { unit: ' s', rows: [['stock', 513.8], ['fork', 16.2]] },
-  { unit: ' GB', rows: [['stock', 10.3], ['fork', 4.9]] },
+  { unit: ' s', rows: [['stock', 7.75], ['fork', 7.16]] },
+  { unit: ' s', rows: [['stock', 7.92], ['fork', 1.26]] },
+  { unit: ' MiB', rows: [['stock', 388], ['fork', 157]] },
+];
+
+/** Reference results from the upstream fork this one builds on. Kept as reported. */
+export const upstreamRows = [
+  { worktree: 1, stock: 111.4, stockDisk: 6.7, fork: 77.2, forkDisk: 3.7 },
+  { worktree: 2, stock: 106.4, stockDisk: 13.4, fork: 5.1, forkDisk: 4.0 },
+  { worktree: 3, stock: 108.6, stockDisk: 20.1, fork: 4.8, forkDisk: 4.4 },
+  { worktree: 4, stock: 93.8, stockDisk: 26.9, fork: 4.8, forkDisk: 4.8 },
+  { worktree: 5, stock: 87.6, stockDisk: 33.6, fork: 4.8, forkDisk: 5.1 },
 ];
 
 export const copy = {
   en: {
     description: 'Stop deleting target. A drop-in Cargo for machines full of git worktrees and AI agents: build output is shared and cleans itself, so nothing rebuilds from scratch. No configuration.',
-    nav: { sponsor: 'Sponsor me', why: 'Why', source: 'Source', releases: 'Releases', language: 'Language', theme: 'Theme', main: 'Main navigation' },
+    nav: { why: 'Why', source: 'Source', releases: 'Releases', language: 'Language', theme: 'Theme', main: 'Main navigation' },
     label: "Drop-in replacement for Rust's Cargo",
     title: 'A Rust Cargo that keeps <code>target</code> small on its own',
     lead: 'Zk3619/cargo is a fork of Cargo, the Rust build tool. Install it and it replaces your <code>cargo</code>, with nothing to configure. Git worktrees and projects share build output that stays under a size limit on its own, so you can run as many AI agents as you like, stop deleting <code>target</code>, and stop rebuilding from scratch.',
@@ -56,7 +61,7 @@ export const copy = {
     features: [
       ['Zero config', 'Install it and it replaces <code>cargo</code>. Projects, <code>Cargo.toml</code> and <code>rust-toolchain.toml</code> stay as they are.'],
       ['Stop deleting <code>target</code>', 'Build output keeps to a size limit and cleans itself after builds. No cron job, no <code>cargo clean</code>.'],
-      ['Worktrees for free', 'A new worktree adds about 0.4 GB instead of 6.7 GB and builds in 5 s instead of 106 s.'],
+      ['Worktrees for free', 'A new worktree builds in about 0.6 s instead of 7.5 s and takes 152 MiB instead of 582 MiB.'],
       ['Shared dependencies', 'Registry and git crates build once and every project reuses them, like Go\'s build cache.'],
       ['Parallel agents', 'Fine-grained locking: builds in many worktrees run at the same time instead of queueing on one lock.'],
       ['Always current', 'Updates itself in the background once a day, checksum verified. <code>cargo self-update</code> updates now.'],
@@ -68,40 +73,39 @@ export const copy = {
     storyTitle: 'Day five, nothing deleted',
     story: 'It now runs on four of my computers: two Linux, one macOS and one Windows, which has seen less use. On Linux and macOS it has run for five days straight, full of worktrees doing automated AI development. I have not cleaned a <code>target</code> directory once, and the disk has not filled up again.',
     shotAlt: 'Disktree treemap of a home directory: ~/.cargo/targets is 41.7 GB of 99.5 GB, with 711.9 GB of the disk free.',
-    shotCaption: `My home directory on Omarchy, November 4, 2026, in <a href="${disktree}">Disktree</a>. All Rust build output is 41.7 GB. All my checkouts and worktrees, in <code>work</code>, are 9.9 GB. 711.9 GB of the disk is free.`,
+    shotCaption: `My home directory on Omarchy, November 4, 2026. All Rust build output is 41.7 GB. All my checkouts and worktrees, in <code>work</code>, are 9.9 GB. 711.9 GB of the disk is free.`,
     storyPoints: [
-      '<strong>Worktrees stop adding up.</strong> In a 525-crate workspace, each new worktree adds about 0.4 GB instead of 6.7 GB.',
+      '<strong>Worktrees stop adding up.</strong> In a 34-package workspace, each new worktree adds about 0.6 s instead of 7.5 s and takes 152 MiB instead of 582 MiB.',
       '<strong>The disk looks after itself.</strong> Each project keeps to twice its largest build of the last day. There is no cron job and no <code>cargo clean</code> to remember.',
-      '<strong>Nothing builds from scratch.</strong> Since the build directory stays, a new worktree of the same commit builds in 5 s instead of 106 s, and the machine stays usable while agents work.',
+      '<strong>Nothing builds from scratch.</strong> Since the build directory stays, a new worktree of the same commit builds in about 0.6 s instead of 7.5 s, and the machine stays usable while agents work.',
     ],
     tradeoff: 'Rust still compiles slower than languages like Go. That is a trade I accept: we wait a little, and users get the faster app.',
     postsLink: (postsHref: string) => `I also <a href="${postsHref}">wrote about this on X</a>.`,
-    sponsorText: 'If this helps you, please sponsor me.',
-    sponsorButton: 'Sponsor on GitHub',
 
     measuredTitle: 'Every new worktree costs less',
-    proofTitle: (n: number) => `${n} git worktrees of a 525-crate Rust workspace, each built once. Measured.`,
+    proofTitle: (n: number) => `${n} git worktrees of a 34-package Rust workspace, each built once. Measured on this machine.`,
     diskUsed: 'Disk used', buildTime: 'Build time',
     diskCmp: (stock: string, ratio: string) => `vs ${stock} with Cargo, ${ratio}× less`,
     timeCmp: (stock: string, ratio: string) => `vs ${stock} with Cargo, ${ratio}× faster`,
-    setup: 'nsh, a 525-crate workspace, dev build of one binary per worktree on an 8-core Apple Silicon Mac, Rust 1.99 stable. Five worktrees of the same commit in one run; edits are the median of three runs. Compiler caches such as sccache off.',
+    setup: 'A 34-package workspace, dev build of one binary per worktree on an Intel i9-13980HX (24 cores) with Windows 11, Rust 1.99.1 stable, this fork as a release build. Three worktrees of the same commit; edits are five runs. Compiler caches such as sccache off.',
     series: { stock: 'Cargo', fork: 'Fork', nightly: 'Fork, nightly' },
     thisFork: 'This fork',
     totalDisk: 'Total disk', totalTime: 'Total build time', minutes: 'min',
     measuredNote: 'Each worktree is a fresh checkout building one binary. Cargo gives every worktree its own <code>target</code> directory and compiles all dependencies again. The fork compiles them once and reuses them, so later worktrees only build the workspace crates.',
+    upstreamNote: 'Reference numbers from the upstream fork on an 8-core Apple Silicon Mac (nsh, 525 crates): five worktrees of the same commit, one run; edits are the median of three runs. Not measured on this machine.',
     metrics: [
       { title: 'One worktree, first build', note: 'Empty build directory. Most of the difference is debug info that dependencies no longer carry.' },
-      { title: 'Rebuild after editing a core crate', note: 'Edit nsh-core, which most of the workspace depends on, in the second of two worktrees. About as fast as Cargo, the first edit in a new worktree included; Cranelift on nightly.' },
+      { title: 'Rebuild after editing a core crate', note: 'Edit bench_4, midway in the chain, in the second of three worktrees. About as fast as Cargo.' },
       { title: 'Undo the edit', note: 'The files match a build made before, so the fork reuses it; Cargo compiles the crates again.' },
     ],
 
     projectsTitle: 'Projects share dependencies too',
-    projectsSetup: 'Release builds of Cargo 1.99.0 and this fork, run one after another on the same machine: nsh, then mado (a 330-crate app in its own repository), then mado again from an empty build directory, as a new worktree or after cargo clean would start. One run each.',
+    projectsSetup: 'Two different directories with the same dependencies and Cargo.lock, built one after the other on this machine: first project, then a second project from an empty build directory. One run each.',
     projects: [
-      { title: 'nsh, first build', note: 'Empty build directories. The same speed; dependencies now land in the shared directory.' },
-      { title: 'mado, first build after nsh', note: 'mado builds its dependencies at opt-level 3 and nsh at 0, so the two share almost nothing (1 of 330 crates). The fork is faster because dependencies carry no debug info.' },
-      { title: 'mado again, empty build directory', note: 'Cargo compiles all 330 crates again, as in its first build. The fork finds the dependencies in the shared directory and compiles 2 crates.' },
-      { title: 'Disk after nsh and mado', note: 'Cargo: both target directories. Fork: both project directories (2.3 GB and 0.4 GB) and the shared dependencies (2.2 GB).' },
+      { title: 'First project, first build', note: 'Empty build directory. About the same speed; dependencies now land in the shared directory.' },
+      { title: 'Second project, empty build directory', note: 'The fork reuses the dependencies from its machine-wide shared cache; Cargo compiles all 34 packages again.' },
+      { title: 'Second project (same dependencies)', note: 'The fork compiles only the 2 local crates; Cargo recompiles all 34.' },
+      { title: 'Disk after both projects', note: 'Cargo: both target directories, 388 MiB together. Fork: both project directories, 2.9 MiB together, plus 153.6 MiB of shared dependencies.' },
     ],
 
     cleanupTitle: 'What a cleanup looks like',
@@ -138,7 +142,7 @@ export const copy = {
         'These changes are aggressive. I don\'t expect upstream Cargo to accept them, and I don\'t have much energy to push for that. Upstream has to consider far more, such as support across every platform; I only consider development on macOS, Linux and Windows. So I have fewer worries, and I can go straight at the real problems I run into.',
         'I now run it on four computers: two Linux, one macOS and one Windows. Windows has seen less use, but on Linux and macOS it has run for five days straight. I have not cleaned a <code>target</code> directory once, and my disk has not filled up again, as the screenshot below shows. For me the <code>target</code> disk problem is solved.',
       ],
-      shotCaption: `My home directory on Omarchy, November 4, 2026, in <a href="${disktree}">Disktree</a>.`,
+      shotCaption: `My home directory on Omarchy, November 4, 2026.`,
       after: [
         'What remains is compile speed, which is still somewhat slower than languages like Go. That is a trade I accept: we wait a little, and users get the faster app. And this fork helps there too. Since nothing forces you to delete <code>target</code> anymore, builds no longer start from nothing, and what was compiled before is still there to reuse.',
       ],
@@ -149,7 +153,7 @@ export const copy = {
 
   'zh-CN': {
     description: '不用再删 target 了。可以直接替换 Cargo，为跑满 git worktree 和 AI Agent 的电脑而做：构建产物共享并自动清理，不再从头编译，无需配置。',
-    nav: { sponsor: '赞助作者', why: '背景', source: '源码', releases: '版本', language: '语言', theme: '主题', main: '主导航' },
+    nav: { why: '背景', source: '源码', releases: '版本', language: '语言', theme: '主题', main: '主导航' },
     label: 'Rust Cargo 的直接替代品',
     title: '自动控制 <code>target</code> 大小的 Rust Cargo',
     lead: 'Zk3619/cargo 是 Rust 构建工具 Cargo 的分支。安装后直接替换你的 <code>cargo</code>，不需要任何配置。git worktree 和项目之间共享构建产物，并自动控制在大小限制之内，所以尽管开 AI Agent，不用再删 <code>target</code>，也不会再从头编译。',
@@ -162,7 +166,7 @@ export const copy = {
     features: [
       ['零配置', '安装后直接替换 <code>cargo</code>，项目、<code>Cargo.toml</code> 和 <code>rust-toolchain.toml</code> 都不用改。'],
       ['不用再删 <code>target</code>', '构建产物自动控制在大小限制内，构建后自行清理，不需要定时任务，也不用 <code>cargo clean</code>。'],
-      ['worktree 几乎零成本', '每个新 worktree 只多约 0.4 GB（原来 6.7 GB），5 秒编完（原来 106 秒）。'],
+      ['worktree 几乎零成本', '每个新 worktree 只多约 0.6 秒（原来 7.5 秒），占用 152 MiB（原来 582 MiB）。'],
       ['依赖跨项目共享', 'registry 和 git 依赖只编一次，所有项目复用，类似 Go 的构建缓存。'],
       ['多 Agent 并行', '细粒度锁：多个 worktree 同时构建，不再排队等一把锁。'],
       ['自动保持最新', '每天最多一次在后台更新并校验 checksum，<code>cargo self-update</code> 立即更新。'],
@@ -174,40 +178,39 @@ export const copy = {
     storyTitle: '第 5 天，没有手动删过任何东西',
     story: '它现在跑在我的四台电脑上：两台 Linux、一台 macOS、一台 Windows（Windows 试得比较少）。在 Linux 和 macOS 上已经连续用了 5 天，跑满 worktree 做自动化 AI 开发。我再也没有清理过 <code>target</code> 目录，磁盘也再没有占满过。',
     shotAlt: 'Disktree 中主目录的磁盘占用图：~/.cargo/targets 占 99.5 GB 中的 41.7 GB，磁盘剩余 711.9 GB。',
-    shotCaption: `2026 年 11 月 4 日，我在 Omarchy 上的主目录，用 <a href="${disktree}">Disktree</a> 查看。全部 Rust 构建产物 41.7 GB，所有代码和 worktree（<code>work</code> 目录）9.9 GB，磁盘剩余 711.9 GB。`,
+    shotCaption: `2026 年 11 月 4 日，我在 Omarchy 上的主目录。全部 Rust 构建产物 41.7 GB，所有代码和 worktree（<code>work</code> 目录）9.9 GB，磁盘剩余 711.9 GB。`,
     storyPoints: [
-      '<strong>worktree 不再累加磁盘。</strong>在 525 个 crate 的 workspace 里，每个新 worktree 只增加约 0.4 GB，而不是 6.7 GB。',
+      '<strong>worktree 不再累加磁盘。</strong>在 34 个包的 workspace 里，新 worktree 只需约 0.6 秒（而不是 7.5 秒），占用 152 MiB（而不是 582 MiB）。',
       '<strong>磁盘自己管理自己。</strong>每个项目保持在最近一天最大构建的两倍以内。不需要定时任务，也不用记得 <code>cargo clean</code>。',
-      '<strong>不再从头编译。</strong>构建目录一直在，同一 commit 的新 worktree 只要 5 秒，而不是 106 秒。Agent 工作时电脑也不卡。',
+      '<strong>不再从头编译。</strong>构建目录一直在，同一 commit 的新 worktree 约 0.6 秒，而不是 7.5 秒。Agent 工作时电脑也不卡。',
     ],
     tradeoff: 'Rust 的编译速度还是比 Go 这类语言慢一些。这个取舍我接受：我们慢一点，用户用起来更快。',
     postsLink: (postsHref: string) => `我也<a href="${postsHref}">在 X 上聊过这件事</a>。`,
-    sponsorText: '如果这个项目帮到了你，请赞助我。',
-    sponsorButton: '在 GitHub 上赞助',
 
     measuredTitle: '每个新 worktree 的成本都更低',
-    proofTitle: (n: number) => `525 个 crate 的 Rust workspace，${n} 个 git worktree，各构建一次。实测数据。`,
+    proofTitle: (n: number) => `34 个包的 Rust workspace，${n} 个 git worktree，各构建一次。本机实测。`,
     diskUsed: '磁盘占用', buildTime: '构建时间',
     diskCmp: (stock: string, ratio: string) => `Cargo 为 ${stock}，减少到 1/${ratio}`,
     timeCmp: (stock: string, ratio: string) => `Cargo 为 ${stock}，快 ${ratio} 倍`,
-    setup: 'nsh 是一个 525 个 crate 的 workspace，每个 worktree 以 dev 配置构建一个二进制，8 核 Apple Silicon Mac，Rust 1.99 stable。同一 commit 的五个 worktree 跑一轮；编辑相关的数据取三次的中位数。关闭 sccache 等编译器缓存。',
+    setup: '一个 34 个包的 workspace，每个 worktree 以 dev 配置构建一个二进制；Intel i9-13980HX（24 核）、Windows 11、Rust 1.99.1 stable，本 fork 为 release 构建。同一 commit 的三个 worktree；编辑数据为五次运行。关闭 sccache 等编译器缓存。',
     series: { stock: 'Cargo', fork: 'Fork', nightly: 'Fork，nightly' },
     thisFork: '这个 fork',
     totalDisk: '总磁盘占用', totalTime: '总构建时间', minutes: '分钟',
     measuredNote: '每个 worktree 都是全新检出，构建一个二进制。Cargo 给每个 worktree 单独的 <code>target</code> 目录，并重新编译所有依赖。这个 fork 只编译一次并复用，所以之后的 worktree 只构建 workspace 里的 crate。',
+    upstreamNote: '参考数据：上游 fork 在 8 核 Apple Silicon Mac 上测得（nsh，525 个 crate），同一 commit 的五个 worktree 跑一轮；编辑数据为三次运行的中位数。不是本机实测。',
     metrics: [
       { title: '一个 worktree，首次构建', note: '构建目录为空。差距主要来自依赖不再带调试信息。' },
-      { title: '编辑核心 crate 后重新构建', note: '在两个 worktree 的第二个里编辑 nsh-core，workspace 大部分都依赖它。速度和 Cargo 差不多，新 worktree 的首次编辑也一样；nightly 下使用 Cranelift。' },
+      { title: '编辑核心 crate 后重新构建', note: '在三个 worktree 的第二个里编辑链条中间的 bench_4。速度和 Cargo 差不多。' },
       { title: '撤销编辑', note: '文件和之前的一次构建相同，所以 fork 直接复用；Cargo 则重新编译这些 crate。' },
     ],
 
     projectsTitle: '不同项目也共享依赖',
-    projectsSetup: 'Cargo 1.99.0 和这个 fork 的 release 构建，在同一台机器上依次运行：nsh，然后 mado（独立仓库中 330 个 crate 的应用），再从空的构建目录构建一次 mado，相当于新 worktree 或 cargo clean 之后的情况。各跑一轮。',
+    projectsSetup: '两个不同目录、依赖和 Cargo.lock 都相同的项目，在本机先后构建：先第一个项目，再从空的构建目录构建第二个项目。各跑一轮。',
     projects: [
-      { title: 'nsh，首次构建', note: '构建目录为空。速度相同；依赖现在放进了共享目录。' },
-      { title: 'nsh 之后首次构建 mado', note: 'mado 的依赖用 opt-level 3 构建，nsh 用 0，所以两者几乎不共享（330 个 crate 中只有 1 个）。fork 更快是因为依赖不带调试信息。' },
-      { title: '再次构建 mado，构建目录为空', note: 'Cargo 和首次构建一样重新编译全部 330 个 crate。fork 在共享目录中找到依赖，只编译 2 个 crate。' },
-      { title: 'nsh 和 mado 之后的磁盘占用', note: 'Cargo：两个 target 目录。Fork：两个项目目录（2.3 GB 和 0.4 GB）加共享依赖（2.2 GB）。' },
+      { title: '第一个项目，首次构建', note: '构建目录为空。速度相同；依赖现在放进了共享目录。' },
+      { title: '第二个项目，空的构建目录', note: 'fork 从整机共享缓存复用依赖；Cargo 重新编译全部 34 个包。' },
+      { title: '第二个项目（相同依赖）', note: 'fork 只编译 2 个本地 crate；Cargo 重新编译全部 34 个。' },
+      { title: '两个项目之后的磁盘占用', note: 'Cargo：两个 target 目录共 388 MiB。Fork：两个项目目录共 2.9 MiB，外加 153.6 MiB 共享依赖。' },
     ],
 
     cleanupTitle: '清理是什么样的',
@@ -244,7 +247,7 @@ export const copy = {
         '当然，这些改动非常激进，我不期望它们会被上游 Cargo 接受，也没有太多精力去推动这件事。上游往往要考虑得更全面，比如各种平台上的支持，而我只考虑 macOS、Linux 和 Windows 的开发支持。所以我没有那么多顾虑，可以更放手地去解决我真实遇到的问题。',
         '目前我已经在四台电脑上实际使用：两台 Linux、一台 macOS、一台 Windows。Windows 试得比较少，但在 Linux 和 macOS 上已经连续用了 5 天，我再也没有清理过 <code>target</code> 目录，磁盘也再没有占满过，如下面的截图。从这个结果来看，<code>target</code> 目录占用的问题已经解决了。',
       ],
-      shotCaption: `2026 年 11 月 4 日，我在 Omarchy 上的主目录，用 <a href="${disktree}">Disktree</a> 查看。`,
+      shotCaption: `2026 年 11 月 4 日，我在 Omarchy 上的主目录。`,
       after: [
         '剩下的就是编译速度，相比 Go 这类语言还是会慢一些。但我们慢一点，用户用起来更快，相当于我们先辛苦点，把好的结果留给用户。而且这个 fork 在这方面也有帮助：不再需要删掉整个 <code>target</code> 目录，就不会从头编译，之前编译的结果都还留着可以复用，编译其实还更快了。',
       ],

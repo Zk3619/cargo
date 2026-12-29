@@ -90,6 +90,7 @@ use tracing::debug;
 use crate::compiler::BuildRunner;
 use crate::compiler::fingerprint;
 use crate::compiler::locking::{GC_LOCK_FILE, is_gc_lock_file, unit_gc_lock_path};
+use crate::compiler::shared_units::HASH_CACHE_FILE;
 use crate::compiler::shared_units::{self, OUT_LINKS_DIR, VARIANTS_DIR};
 use crate::context;
 use crate::util::flock;
@@ -663,7 +664,15 @@ fn collect(
     // `CARGO_TARGET_TMPDIR`: tests write there and nothing else cleans it.
     let tmp = root.join("tmp");
     tmp_candidates(&tmp, TMP_DEPTH, settings.max_unused, &mut candidates)?;
-
+    // The cache of file hashes (`shared_units`) is a file, not a dir: it
+    // is evicted here once no build has used it for `max_unused`.
+    let hash_cache = root.join(HASH_CACHE_FILE);
+    if hash_cache.is_file() && age(mtime(&hash_cache)) > settings.max_unused {
+        let size = cargo_util::du(&hash_cache, &[]).unwrap_or(0);
+        if fs::remove_file(&hash_cache).is_ok() && size > 0 {
+            removed.bytes += size;
+        }
+    }
     candidates.sort_by_key(|c| c.last_use);
     let mut kept = Vec::with_capacity(candidates.len());
     for c in candidates {
