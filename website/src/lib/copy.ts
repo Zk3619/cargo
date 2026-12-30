@@ -21,40 +21,45 @@ export const posts: { id: string; en: string; 'zh-CN': string }[] = [
 export const worktrees = {
   // Per worktree, in build order: [build seconds, total GB on disk afterwards].
   // Measured on this machine: Intel i9-13980HX, Windows 11, Rust 1.99.1.
-  stock: [[7.48, 0.568], [7.26, 0.568], [7.23, 0.568]],
-  fork: [[6.48, 0.148], [0.64, 0.148], [0.69, 0.148]],
+  stock: [[7.19, 0.182], [7.53, 0.182], [7.15, 0.182]],
+  huacnlee: [[6.40, 0.142], [0.50, 0.142], [0.48, 0.142]],
+  fork: [[6.48, 0.142], [0.32, 0.142], [0.35, 0.142]],
 };
 /** 520-crate workspace: [build seconds] per worktree, and disk after all. */
 export const largeWorktrees = {
-  stock: [125.37, 125.23, 135.55],
-  fork: [132.04, 10.48, 10.81],
-  totalBytes: { stock: 992461515, fork: 275485344 },
+  stock: [33.44, 33.66, 33.82],
+  huacnlee: [37.24, 23.05, 23.65],
+  fork: [23.02, 4.33, 4.78],
+  totalBytes: { stock: 229978615, huacnlee: 184668837, fork: 185082136 },
 };
 /** 520-crate workspace: edits to the middle crate in worktree 2, then undo. */
 export const largeEdits = {
-  stock: { edits: [83.8, 93.0, 87.09], undo: 83.81 },
-  fork: { edits: [74.95, 86.83, 82.91], undo: 12.82 },
+  stock: { edits: [8.18, 6.16, 8.20], undo: 8.18 },
+  huacnlee: { edits: [27.27, 25.17, 27.59], undo: 26.82 },
+  fork: { edits: [7.88, 6.49, 7.93], undo: 7.90 },
 };
 /** 520-crate workspace: check/build/test --no-run, sequential then parallel. */
 export const largeParallel = {
-  stock: { sequential: 49.04, parallel: 46.39 },
-  fork: { sequential: 42.79, parallel: 31.51 },
+  stock: { sequential: 98.52, parallel: 94.02 },
+  huacnlee: { sequential: 140.38, parallel: 126.20 },
+  fork: { sequential: 70.14, parallel: 53.41 },
 };
 /** 520-crate workspace: a second project with the same Cargo.lock. */
 export const largeReuse = {
-  stock: { seconds: 137.02, bytes: 531536320 },
-  fork: { seconds: 3.17, bytes: 222925316 },
+  stock: { seconds: 35.27, bytes: 459768130 },
+  huacnlee: { seconds: 25.22, bytes: 212079842 },
+  fork: { seconds: 5.81, bytes: 188686770 },
 };
-export type Series = 'stock' | 'fork' | 'nightly';
+export type Series = 'stock' | 'huacnlee' | 'fork' | 'nightly';
 export const metricRows: { unit: string; rows: [Series, number][] }[] = [
-  { unit: ' s', rows: [['stock', 7.48], ['fork', 6.48]] },
-  { unit: ' s', rows: [['stock', 1.26], ['fork', 1.16]] },
-  { unit: ' s', rows: [['stock', 1.30], ['fork', 0.60]] },
+  { unit: ' s', rows: [['stock', 7.19], ['huacnlee', 6.40], ['fork', 6.48]] },
+  { unit: ' s', rows: [['stock', 7.53], ['huacnlee', 0.50], ['fork', 0.32]] },
+  { unit: ' s', rows: [['stock', 7.15], ['huacnlee', 0.48], ['fork', 0.35]] },
 ];
 export const projectRows: { unit: string; rows: [Series, number][] }[] = [
-  { unit: ' s', rows: [['stock', 7.75], ['fork', 7.16]] },
-  { unit: ' s', rows: [['stock', 7.92], ['fork', 1.26]] },
-  { unit: ' MiB', rows: [['stock', 388], ['fork', 157]] },
+  { unit: ' s', rows: [['stock', 8.26], ['huacnlee', 7.11], ['fork', 6.91]] },
+  { unit: ' s', rows: [['stock', 7.90], ['huacnlee', 1.28], ['fork', 1.07]] },
+  { unit: ' MiB', rows: [['stock', 387.6], ['huacnlee', 153.5], ['fork', 153.5]] },
 ];
 
 /** Reference results from the upstream fork this one builds on. Kept as reported. */
@@ -82,7 +87,7 @@ export const copy = {
     features: [
       ['Zero config', 'Install it and it replaces <code>cargo</code>. Projects, <code>Cargo.toml</code> and <code>rust-toolchain.toml</code> stay as they are.'],
       ['Stop deleting <code>target</code>', 'Build output keeps to a size limit and cleans itself after builds. No cron job, no <code>cargo clean</code>.'],
-      ['Worktrees for free', 'A new worktree builds in about 0.6 s instead of 7.5 s and takes 152 MiB instead of 582 MiB.'],
+      ['Worktrees for free', 'A new worktree builds in about 0.3 s instead of 7.7 s and takes about 152 MiB instead of 194 MiB of deduplicated disk.'],
       ['Shared dependencies', 'Registry and git crates build once and every project reuses them, like Go\'s build cache.'],
       ['Parallel agents', 'Fine-grained locking: builds in many worktrees run at the same time instead of queueing on one lock.'],
       ['Always current', 'Updates itself in the background once a day, checksum verified. <code>cargo self-update</code> updates now.'],
@@ -96,9 +101,9 @@ export const copy = {
     shotAlt: 'Disktree treemap of a home directory: ~/.cargo/targets is 41.7 GB of 99.5 GB, with 711.9 GB of the disk free.',
     shotCaption: `My home directory on Omarchy, November 4, 2026. All Rust build output is 41.7 GB. All my checkouts and worktrees, in <code>work</code>, are 9.9 GB. 711.9 GB of the disk is free.`,
     storyPoints: [
-      '<strong>Worktrees stop adding up.</strong> In a 34-package workspace, each new worktree adds about 0.6 s instead of 7.5 s and takes 152 MiB instead of 582 MiB.',
+      '<strong>Worktrees stop adding up.</strong> In a 34-package workspace, each new worktree adds about 0.3 s instead of 7.7 s and takes about 152 MiB instead of 194 MiB of deduplicated disk.',
       '<strong>The disk looks after itself.</strong> Each project keeps to twice its largest build of the last day. There is no cron job and no <code>cargo clean</code> to remember.',
-      '<strong>Nothing builds from scratch.</strong> Since the build directory stays, a new worktree of the same commit builds in about 0.6 s instead of 7.5 s, and the machine stays usable while agents work.',
+      '<strong>Nothing builds from scratch.</strong> Since the build directory stays, a new worktree of the same commit builds in about 0.3 s instead of 7.7 s here, and the machine stays usable while agents work.',
     ],
     tradeoff: 'Rust still compiles slower than languages like Go. That is a trade I accept: we wait a little, and users get the faster app.',
     postsLink: (postsHref: string) => `I also <a href="${postsHref}">wrote about this on X</a>.`,
@@ -108,19 +113,19 @@ export const copy = {
     diskUsed: 'Disk used', buildTime: 'Build time',
     diskCmp: (stock: string, ratio: string) => `vs ${stock} with Cargo, ${ratio}× less`,
     timeCmp: (stock: string, ratio: string) => `vs ${stock} with Cargo, ${ratio}× faster`,
-    setup: 'A 34-package workspace, dev build of one binary per worktree on an Intel i9-13980HX (24 cores) with Windows 11, Rust 1.99.1 stable, this fork as a release build. Three worktrees of the same commit; edits are five runs. Compiler caches such as sccache off.',
-    series: { stock: 'Cargo', fork: 'Fork', nightly: 'Fork, nightly' },
-    thisFork: 'This fork',
+    setup: 'A 34-package workspace, dev build of one binary per worktree on an Intel i9-13980HX (24 cores) with Windows 11, Rust 1.99.1 stable, comparing stock Cargo 1.99.1, huacnlee/cargo 1.102.0 and this fork 1.102.0 release builds. Three worktrees of the same commit; three multi-agent edit rounds plus undo; compiler caches such as sccache off.',
+    series: { stock: 'Cargo', huacnlee: 'huacnlee', fork: 'Fork', nightly: 'Fork, nightly' },
+    thisFork: 'This fork', huacnlee: 'huacnlee/cargo',
     totalDisk: 'Total disk', totalTime: 'Total build time', minutes: 'min',
-    measuredNote: 'Each worktree is a fresh checkout building one binary. Cargo gives every worktree its own <code>target</code> directory and compiles all dependencies again. The fork compiles them once and reuses them, so later worktrees only build the workspace crates.',
+    measuredNote: 'Each worktree is a fresh checkout building one binary. Cargo gives every worktree its own <code>target</code> directory and compiles all dependencies again. Both forks reuse later worktrees; disk is counted once per inode across project target directories and each candidate’s shared build storage (including huacnlee’s CARGO_HOME/targets).',
     upstreamNote: 'Reference numbers from the upstream fork on an 8-core Apple Silicon Mac (nsh, 525 crates): five worktrees of the same commit, one run; edits are the median of three runs. Not measured on this machine.',
     largeTitle: '520-crate workspace',
-    largeSetup: 'A synthetic workspace of 520 path crates on this machine (Intel i9-13980HX, Windows 11, Rust 1.99.1; stock cargo 1.99.1 vs this fork as a release build). Three fresh worktrees of the same commit, each built once. The first crate pulls in the same registry dependencies; the rest form a layered graph.',
-    largeNote: 'Stock Cargo recompiles all 520 crates in every worktree. The fork compiles them once and reuses them from worktree 2 on: about 12× faster per build and 3.6× less disk (990 MB → 275 MB).',
+    largeSetup: 'A synthetic workspace of 520 path crates on this machine (Intel i9-13980HX, Windows 11, Rust 1.99.1; stock cargo 1.99.1 vs huacnlee/cargo 1.102.0 vs this fork 1.102.0 release builds). Three fresh worktrees of the same commit, each built once; disk is deduplicated by inode.',
+    largeNote: 'Stock Cargo recompiles all 520 crates in every worktree. huacnlee and this fork compile once and reuse later worktrees; this fork’s content-keyed units are much faster on reused worktrees with nearly identical disk use.',
     largeEditsTitle: 'Editing in worktree 2',
-    largeEditsSetup: 'Edit the middle crate lc260 in worktree 2 and rebuild, three real content changes, then undo.',
-    largeParallelTitle: 'check / build / test on the same warm worktree',
-    largeParallelNote: 'Sequential then all three at once. The fork lets check run beside build/test (different build units), and its shared dependencies are already built.',
+    largeEditsSetup: 'Three simulated multi-agent modes in worktree 2: different files, the same file three times, and mixed. Three content edits plus undo; table shows the median edit and the deduplicated disk total.',
+    largeParallelTitle: 'check / build / test on a cold worktree',
+    largeParallelNote: 'With a mixed edit applied, run check, test --no-run and build sequentially, then all three in parallel from a cold state. The fork lets check run beside build/test (different build units), and its shared dependencies are already available.',
     largeReuseTitle: 'A second 520-crate project',
     largeReuseNote: 'Another directory, same Cargo.lock, empty build directory. The fork reuses all 520 content-keyed path crates from shared-deps instead of rebuilding them.',
     metrics: [
@@ -133,9 +138,9 @@ export const copy = {
     projectsSetup: 'Two different directories with the same dependencies and Cargo.lock, built one after the other on this machine: first project, then a second project from an empty build directory. One run each.',
     projects: [
       { title: 'First project, first build', note: 'Empty build directory. About the same speed; dependencies now land in the shared directory.' },
-      { title: 'Second project, empty build directory', note: 'The fork reuses the dependencies from its machine-wide shared cache; Cargo compiles all 34 packages again.' },
-      { title: 'Second project (same dependencies)', note: 'The fork compiles only the 2 local crates; Cargo recompiles all 34.' },
-      { title: 'Disk after both projects', note: 'Cargo: both target directories, 388 MiB together. Fork: both project directories, 2.9 MiB together, plus 153.6 MiB of shared dependencies.' },
+      { title: 'Second project, empty build directory', note: 'Both forks reuse the first project’s shared build storage; Cargo compiles all 34 packages again.' },
+      { title: 'Second project (same dependencies)', note: 'This fork reuses the content-keyed workspace crates; Cargo recompiles all 34.' },
+      { title: 'Disk after both projects', note: 'Cargo: 387.6 MiB across both target directories. huacnlee: 153.5 MiB deduplicated. Fork: 153.5 MiB deduplicated.' },
     ],
 
     cleanupTitle: 'What a cleanup looks like',
@@ -197,7 +202,7 @@ export const copy = {
     features: [
       ['零配置', '安装后直接替换 <code>cargo</code>，项目、<code>Cargo.toml</code> 和 <code>rust-toolchain.toml</code> 都不用改。'],
       ['不用再删 <code>target</code>', '构建产物自动控制在大小限制内，构建后自行清理，不需要定时任务，也不用 <code>cargo clean</code>。'],
-      ['worktree 几乎零成本', '每个新 worktree 只多约 0.6 秒（原来 7.5 秒），占用 152 MiB（原来 582 MiB）。'],
+      ['worktree 几乎零成本', '每个新 worktree 只多约 0.3 秒（原来 7.7 秒），去重后的磁盘占用约 152 MiB（原来 194 MiB）。'],
       ['依赖跨项目共享', 'registry 和 git 依赖只编一次，所有项目复用，类似 Go 的构建缓存。'],
       ['多 Agent 并行', '细粒度锁：多个 worktree 同时构建，不再排队等一把锁。'],
       ['自动保持最新', '每天最多一次在后台更新并校验 checksum，<code>cargo self-update</code> 立即更新。'],
@@ -211,9 +216,9 @@ export const copy = {
     shotAlt: 'Disktree 中主目录的磁盘占用图：~/.cargo/targets 占 99.5 GB 中的 41.7 GB，磁盘剩余 711.9 GB。',
     shotCaption: `2026 年 11 月 4 日，我在 Omarchy 上的主目录。全部 Rust 构建产物 41.7 GB，所有代码和 worktree（<code>work</code> 目录）9.9 GB，磁盘剩余 711.9 GB。`,
     storyPoints: [
-      '<strong>worktree 不再累加磁盘。</strong>在 34 个包的 workspace 里，新 worktree 只需约 0.6 秒（而不是 7.5 秒），占用 152 MiB（而不是 582 MiB）。',
+      '<strong>worktree 不再累加磁盘。</strong>在 34 个包的 workspace 里，新 worktree 只需约 0.3 秒（而不是 7.7 秒），去重后的磁盘占用约 152 MiB（而不是 194 MiB）。',
       '<strong>磁盘自己管理自己。</strong>每个项目保持在最近一天最大构建的两倍以内。不需要定时任务，也不用记得 <code>cargo clean</code>。',
-      '<strong>不再从头编译。</strong>构建目录一直在，同一 commit 的新 worktree 约 0.6 秒，而不是 7.5 秒。Agent 工作时电脑也不卡。',
+      '<strong>不再从头编译。</strong>构建目录一直在，同一 commit 的新 worktree 约 0.3 秒，而不是 7.7 秒。Agent 工作时电脑也不卡。',
     ],
     tradeoff: 'Rust 的编译速度还是比 Go 这类语言慢一些。这个取舍我接受：我们慢一点，用户用起来更快。',
     postsLink: (postsHref: string) => `我也<a href="${postsHref}">在 X 上聊过这件事</a>。`,
@@ -223,19 +228,19 @@ export const copy = {
     diskUsed: '磁盘占用', buildTime: '构建时间',
     diskCmp: (stock: string, ratio: string) => `Cargo 为 ${stock}，减少到 1/${ratio}`,
     timeCmp: (stock: string, ratio: string) => `Cargo 为 ${stock}，快 ${ratio} 倍`,
-    setup: '一个 34 个包的 workspace，每个 worktree 以 dev 配置构建一个二进制；Intel i9-13980HX（24 核）、Windows 11、Rust 1.99.1 stable，本 fork 为 release 构建。同一 commit 的三个 worktree；编辑数据为五次运行。关闭 sccache 等编译器缓存。',
-    series: { stock: 'Cargo', fork: 'Fork', nightly: 'Fork，nightly' },
-    thisFork: '这个 fork',
+    setup: '一个 34 个包的 workspace，每个 worktree 以 dev 配置构建一个二进制；Intel i9-13980HX（24 核）、Windows 11、Rust 1.99.1 stable，对比官方 Cargo 1.99.1、huacnlee/cargo 1.102.0 与本 fork 1.102.0 的 release 构建。同一 commit 的三个 worktree；三种多 Agent 编辑各 3 轮再撤销；关闭 sccache 等编译器缓存。',
+    series: { stock: 'Cargo', huacnlee: 'huacnlee', fork: 'Fork', nightly: 'Fork，nightly' },
+    thisFork: '这个 fork', huacnlee: 'huacnlee/cargo',
     totalDisk: '总磁盘占用', totalTime: '总构建时间', minutes: '分钟',
-    measuredNote: '每个 worktree 都是全新检出，构建一个二进制。Cargo 给每个 worktree 单独的 <code>target</code> 目录，并重新编译所有依赖。这个 fork 只编译一次并复用，所以之后的 worktree 只构建 workspace 里的 crate。',
+    measuredNote: '每个 worktree 都是全新检出，构建一个二进制。Cargo 给每个 worktree 单独的 <code>target</code> 目录，并重新编译所有依赖。两个 fork 都只编译一次并在之后复用；磁盘按 inode 只计一次，统计项目 target 与各候选的共享构建存储（包括 huacnlee 的 CARGO_HOME/targets）。',
     upstreamNote: '参考数据：上游 fork 在 8 核 Apple Silicon Mac 上测得（nsh，525 个 crate），同一 commit 的五个 worktree 跑一轮；编辑数据为三次运行的中位数。不是本机实测。',
     largeTitle: '520 个 crate 的 workspace',
-    largeSetup: '本机上合成的 520 个 path crate workspace（Intel i9-13980HX、Windows 11、Rust 1.99.1；官方 cargo 1.99.1 对比本 fork release 构建）。同一 commit 的 3 个全新 worktree，各构建一次。第一个 crate 引入相同的 registry 依赖，其余按层依赖。',
-    largeNote: '官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。本 fork 只编译一次，从第 2 个 worktree 起复用：单次构建快约 12 倍，磁盘省 3.6 倍（990 MB → 275 MB）。',
+    largeSetup: '本机上合成的 520 个 path crate workspace（Intel i9-13980HX、Windows 11、Rust 1.99.1；官方 cargo 1.99.1 对比 huacnlee/cargo 1.102.0 与本 fork 1.102.0 release 构建）。同一 commit 的 3 个全新 worktree，各构建一次；磁盘按 inode 去重。',
+    largeNote: '官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。huacnlee 与本 fork 只编译一次并在后续 worktree 复用；本 fork 的按内容分键 unit 让复用 worktree 明显更快，二者去重磁盘占用几乎相同。',
     largeEditsTitle: '在 worktree 2 里编辑',
-    largeEditsSetup: '编辑链条中间的 lc260 再重建，3 次真实改内容，最后撤销。',
-    largeParallelTitle: '同一热态 worktree 上的 check / build / test',
-    largeParallelNote: '先串行，再同时启动三者。本 fork 允许 check 与 build/test 并行（编译单元不重叠），共享依赖也已编译好。',
+    largeEditsSetup: '在 worktree 2 上模拟三种多 Agent 模式：不同文件、同一文件三次、混合；各 3 轮内容修改后撤销。表格显示中位数编辑耗时与去重磁盘合计。',
+    largeParallelTitle: '冷态 worktree 上的 check / build / test',
+    largeParallelNote: '已应用混合编辑后，先串行执行 check、test --no-run、build，再从冷态并行同时启动三者。本 fork 允许 check 与 build/test 并行（编译单元不重叠），共享依赖也已可用。',
     largeReuseTitle: '第二个 520-crate 项目',
     largeReuseNote: '另一个目录、相同 Cargo.lock、空构建目录。本 fork 直接从 shared-deps 复用全部 520 个按内容分键的 path crate，不再重新编译。',
     metrics: [
@@ -248,9 +253,9 @@ export const copy = {
     projectsSetup: '两个不同目录、依赖和 Cargo.lock 都相同的项目，在本机先后构建：先第一个项目，再从空的构建目录构建第二个项目。各跑一轮。',
     projects: [
       { title: '第一个项目，首次构建', note: '构建目录为空。速度相同；依赖现在放进了共享目录。' },
-      { title: '第二个项目，空的构建目录', note: 'fork 从整机共享缓存复用依赖；Cargo 重新编译全部 34 个包。' },
-      { title: '第二个项目（相同依赖）', note: 'fork 只编译 2 个本地 crate；Cargo 重新编译全部 34 个。' },
-      { title: '两个项目之后的磁盘占用', note: 'Cargo：两个 target 目录共 388 MiB。Fork：两个项目目录共 2.9 MiB，外加 153.6 MiB 共享依赖。' },
+      { title: '第二个项目，空的构建目录', note: '两个 fork 都复用第一个项目的共享构建存储；Cargo 重新编译全部 34 个包。' },
+      { title: '第二个项目（相同依赖）', note: '本 fork 复用按内容分键的 workspace crate；Cargo 重新编译全部 34 个。' },
+      { title: '两个项目之后的磁盘占用', note: 'Cargo：两个 target 目录合计 387.6 MiB。huacnlee：去重后 153.5 MiB。本 fork：去重后 153.5 MiB。' },
     ],
 
     cleanupTitle: '清理是什么样的',

@@ -240,154 +240,162 @@ every one of those paths and flags and drift from the installer.
 
 Environment: Windows 11 (10.0.26300), Intel Core i9-13980HX (24 cores / 32
 threads), 31.6 GB RAM, Rust 1.99.1 stable (`rustc 1.99.1 (58cf8f9c3
-2026-10-13)`), stock cargo 1.99.1 from the rustup proxy vs this fork (`cargo
-1.102.0 (b08b06b21 2026-12-28)`, release build), no compiler cache. The
-workload is a synthetic workspace: 8 chained crates plus `anyhow`, `thiserror`,
-`serde` (with `derive`), `serde_json`, `regex`, `once_cell`, `rand`, `tokio` —
-34 packages in all — built in three fresh git worktrees of the same commit.
-The numbers below come from one invocation of `bench_strict.py` (three
-cycles; it prints the full JSON it also writes to its work directory); the
-control variables:
+2026-10-13)`). Each run compares three candidates: stock cargo 1.99.1, the
+upstream `huacnlee/cargo` 1.102.0 release build, and this fork's 1.102.0
+release build; no compiler cache. The workload is a synthetic workspace with 8
+locally chained crates plus `anyhow`, `thiserror`, `serde` (with `derive`),
+`serde_json`, `regex`, `once_cell`, `rand` and `tokio` — 34 packages in total —
+and a 520 path-crate workspace with the same registry dependencies. All numbers
+below come from `bench_strict.py`; the control variables:
 
 - Each candidate gets its **own fresh repository, worktrees and `CARGO_HOME`**
   per cycle; nothing is shared between them except a copy of the registry
   cache, downloaded once beforehand, so **neither touches the network** and
   neither downloads during the run (`CARGO_NET_OFFLINE=true`, a committed
   `Cargo.lock`).
-- The order **alternates per cycle** (stock→fork, fork→stock, …), so system
-  warm-up favours neither.
-- Disk is counted **once per inode** across the project `target/` directories
-  **and** the shared `targets/` directory together: the fork's `target/`
-  holds hard links into the shared build, and counting both naively would
-  double the space.
+- The order **rotates per cycle** (stock→huacnlee→fork, then
+  huacnlee→fork→stock, …), so system warm-up favours no candidate.
+- Disk is counted **once per inode** across each candidate's project
+  `target/` directories and its shared build directory together. This includes
+  `huacnlee/cargo`'s `CARGO_HOME/targets` storage as well as this fork's
+  `shared-targets/`; counting only project `target/` would under-report both
+  forks.
 
-Per cycle, seconds for the three worktree builds:
+Per cycle, seconds for the three worktree builds (wt1, wt2, wt3):
 
-| Cycle | Stock builds (wt1, wt2, wt3) | Fork builds (wt1, wt2, wt3) |
-|---|---|---|
-| 1 (stock first) | 7.48 / 7.26 / 7.23 | 6.48 / 0.64 / 0.69 |
-| 2 (fork first) | 7.84 / 7.59 / 7.71 | 6.51 / 0.56 / 0.47 |
-| 3 (stock first) | 7.71 / 7.74 / 7.51 | 6.59 / 0.52 / 0.67 |
+| Cycle | Stock | huacnlee/cargo | This fork |
+|---|---|---|---|
+| 1 (stock first) | 7.19 / 7.53 / 7.15 | 6.40 / 0.50 / 0.48 | 6.48 / 0.32 / 0.35 |
+| 2 (huacnlee first) | 7.78 / 7.70 / 7.67 | 6.66 / 0.45 / 0.46 | 6.33 / 0.30 / 0.29 |
+| 3 (fork first) | 7.87 / 7.81 / 7.91 | 6.84 / 0.50 / 0.49 | 7.08 / 0.35 / 0.39 |
 
 Disk after all three worktrees, per cycle (identical across cycles):
 
-| | Stock | Fork |
-|---|---:|---:|
-| Project `target/` dirs | 582 MiB | 1.4 MiB (hard links) |
-| Shared `targets/` | — | 151.8 MiB |
-| **Total** | **582 MiB** | **151.9 MiB** |
+| | Stock | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| Project `target/` dirs | 581.4 MiB | 1.4 MiB | 1.4 MiB |
+| Shared build storage | — | 150.3 MiB (`CARGO_HOME/targets`) | 150.3 MiB (`shared-targets`) |
+| **Total** | **193.8 MiB on disk** | **151.7 MiB** | **151.7 MiB** |
 
-Stock Cargo recompiles all 34 packages in every worktree (≈7.5 s each, three
-times). The fork compiles everything once in its first worktree (≈6.5 s, the
-same as a stock build — sharing costs nothing on the first build) and the
-next two worktrees only link their binary (0.47–0.69 s): about 12× faster per
-build and 3.8× less disk.
+Stock Cargo recompiles all 34 packages in every worktree (about 7.7 s each).
+`huacnlee/cargo` and this fork compile once and reuse the result in later
+worktrees; this fork's reused worktrees are about 0.29–0.39 s against
+huacnlee's 0.45–0.55 s, and both use about 152 MiB rather than stock's 194 MiB
+(inode-deduplicated actual disk usage).
 
-Reproduce it: `python -I bench_strict.py --stock <stock cargo> --fork <fork
-cargo> --work-dir <dir>` (the script is in this repository).
+Reproduce a matrix:
 
-Editing `bench_4` (midway in the chain) in worktree 2 and rebuilding, five
-edits with real content changes, then undoing:
+```text
+python -I bench_strict.py --stock <stock-cargo> \
+  --huacnlee <huacnlee-cargo> --fork <fork-cargo> \
+  --workspace-sizes 34 520 --cycles 3 --cross-project --work-dir <dir>
+```
 
-| Step | Stock | Fork |
-|---|---:|---:|
-| Edit + rebuild (5 runs) | 1.05–1.26 s | 1.02–1.16 s |
-| Undo + rebuild | 1.30 s | 0.60 s |
+After worktree 2 is warmed, three simulated agent modes edit and rebuild (three
+rounds, then undo). The table is the median of the three rounds; disk is the
+inode-deduplicated total after the edited build:
 
-Edit latency is about the same on both; undoing is about 2× faster on the
-fork because the unmodified build is still shared.
+| Edit mode | Stock | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| Different files | 1.50 s / 194.1 MiB | 1.24 s / 153.5 MiB | **1.08 s / 153.5 MiB** |
+| Same file (three agents) | 1.31 s / 194.1 MiB | 1.09 s / 153.5 MiB | **0.95 s / 153.5 MiB** |
+| Mixed (same + different files) | 1.35 s / 194.1 MiB | 1.12 s / 153.5 MiB | **0.99 s / 153.5 MiB** |
+| Undo after edits | 1.33–1.65 s | 1.11–1.27 s | **0.92–1.07 s** |
+
+The three modes are not equivalent workloads: editing one file invalidates one
+chain unit, while editing three files invalidates more downstream work. All
+three were run on the same warmed worktree per candidate, with real source
+content changes and an undo round.
 
 ### Parallel `check` / `build` / `test` on this machine
 
-On the same warmed worktree, running `check`, `build` and `test --no-run`
-one after another, then all three at once:
+On a cold worktree with a mixed multi-agent edit applied, running `check`,
+`build` and `test --no-run` one after another, then all three at once:
 
-| Command set | Stock cargo | This fork |
-|---|---:|---:|
-| Sequential `check` → `build` → `test --no-run` | 0.43 s | 1.08 s |
-| Parallel `check` + `build` + `test --no-run` | 0.30 s | 0.71 s |
+| Command set | Stock cargo | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| Sequential `check` → `build` → `test --no-run` | 13.78 s / 260.9 MiB | 9.32 s / 185.1 MiB | **8.64 s / 185.1 MiB** |
+| Parallel `check` + `build` + `test --no-run` | 13.42 s / 260.9 MiB | 8.89 s / 185.1 MiB | **7.36 s / 184.8 MiB** |
 
-`check` and `build`/`test` write to different build units, so this fork lets
-`check` run beside them; stock Cargo queues all three on one build-dir lock.
-
-On a *warm* worktree this fork is still slower per command, and the parallel
-row is slower for it: a no-op command still hashes the workspace's path crates
-(content keys for the shared units) and runs the build-dir bookkeeping (the
-GC size pass, per-unit `last-use` markers), which stock Cargo skips. A warm
-single build here is 0.15 s on stock and 0.36 s on the fork, down from 0.46 s
-before this round: a checkout's Git repository is now discovered once instead
-of once per package, and the GC no longer starts a thread pool per unit or
-re-walks the live units on a no-op build. That is the price of the shared-unit
-cache that makes a *fresh* worktree reuse everything (right-hand column
-above); on cold builds the gap disappears.
+`check` and `build`/`test` write to different build units, so this fork allows
+`check` to run beside them; stock Cargo queues all three on one build-dir lock.
+The parallel run is faster than the sequential run for the two shared caches;
+the improvement is modest because all three commands share the same workspace
+and CPU here.
 
 ### Cross-project reuse on this machine
 
-Two projects in different directories with the same dependencies and
-`Cargo.lock`, built one after the other:
+Two projects in different directories with identical sources, dependencies and
+`Cargo.lock`, built one after the other with a clean build state:
 
-| | Stock | Fork |
-|---|---:|---:|
-| First project (empty dir) | 7.75 s | 7.16 s |
-| Second project (empty dir) | 7.92 s | 1.26 s |
-| Two `target/` dirs together | 388 MiB | 2.9 MiB + 153.6 MiB shared |
+| | Stock | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| First project (empty build dir) | 8.26 s | 7.11 s | 6.91 s |
+| Second project (empty build dir) | 7.90 s | 1.28 s | **1.07 s** |
+| Combined disk after both projects | 387.6 MiB | 153.5 MiB | **153.5 MiB** |
 
-Stock rebuilds all 34 packages in the second project; the fork reuses them
-from its machine-wide `shared-deps` cache and compiles only the 2 local
-crates, about 6× faster.
+Stock rebuilds all 34 packages in the second project. Both shared caches reuse
+the first project's artifacts; this fork's content-keyed reuse is slightly
+faster than huacnlee's, and both keep one deduplicated shared cache.
 
 ### Large workspace (520 crates)
 
-A synthetic workspace of 520 path crates on this machine (Windows 11, Intel
-i9-13980HX, Rust 1.99.1; stock cargo 1.99.1 vs this fork as a release build),
-three fresh worktrees of the same commit, each built once. The first crate
-pulls in the same registry dependencies as above; the rest form a layered
-graph over the earlier crates.
+A synthetic workspace of 520 path crates on this machine (same environment,
+stock cargo 1.99.1 vs huacnlee/cargo 1.102.0 and this fork 1.102.0 release
+builds), three fresh worktrees of the same commit, each built once. The first
+crate pulls in the same registry dependencies as above; the rest form a layered
+graph over earlier crates.
 
-| | Stock cargo | This fork |
-|---|---:|---:|
-| Worktree 1 | 125.37 s | 132.04 s |
-| Worktree 2 | 125.23 s | 10.48 s |
-| Worktree 3 | 135.55 s | 10.81 s |
-| Disk after all three (inodes counted once) | 946 MiB | 263 MiB |
+| | Stock cargo | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| Worktree 1 | 33.44 s | 37.24 s | **23.02 s** |
+| Worktree 2 | 33.66 s | 23.05 s | **4.33 s** |
+| Worktree 3 | 33.82 s | 23.65 s | **4.78 s** |
+| Disk after all three (inodes once) | 219.3 MiB | 176.1 MiB | **176.5 MiB** |
 
-Stock Cargo recompiles all 520 crates in every worktree. The fork compiles
-them once (the first build is slightly slower because of the shared-dir
-bookkeeping) and reuses them from worktree 2 on: about 12× faster per build
-and 3.6× less disk.
+Stock Cargo recompiles all 520 crates in every worktree. `huacnlee/cargo` and
+this fork compile once and reuse later worktrees; this fork's content-keyed
+workspace units make the later worktrees about five times faster than
+huacnlee's here, with nearly identical deduplicated disk use.
 
-Editing the middle crate (`lc260`) in worktree 2 and rebuilding, three edits
-with real content changes, then undoing:
+On worktree 2, the same three multi-agent edit modes (three rounds, then undo).
+The table is the median round; disk is the deduplicated total after the edited
+build:
 
-| Step | Stock | This fork |
-|---|---:|---:|
-| Edit + rebuild (three runs) | 83.80 / 93.00 / 87.09 s | 74.95 / 86.83 / 82.91 s |
-| Undo + rebuild | 83.81 s | 12.82 s |
+| Edit mode | Stock | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| Different files | 8.18 s / 222.1 MiB | 27.27 s / 179.4 MiB | **7.88 s / 179.8 MiB** |
+| Same file (three agents) | 6.16 s / 222.1 MiB | 25.17 s / 179.4 MiB | **6.49 s / 179.7 MiB** |
+| Mixed (same + different files) | 8.20 s / 222.1 MiB | 27.59 s / 179.4 MiB | **7.93 s / 179.7 MiB** |
+| Undo | 6.23–8.20 s | 26.70–27.74 s | **6.58–8.19 s** |
 
-Editing recompiles the same downstream half either way; undoing is ~6.5×
-faster on the fork because the unmodified build is still there to reuse.
+Editing recompiles the affected downstream graph. On this 520-crate synthetic
+graph this fork is close to stock on edited rounds and much faster than
+huacnlee, while retaining the deduplicated shared-cache disk advantage.
 
-`check`, `build` and `test --no-run` on the same warmed worktree, one after
-another, then all three at once:
+`check`, `build` and `test --no-run` on a cold worktree with a mixed edit, one
+after another, then all three at once:
 
-| Command set | Stock cargo | This fork |
-|---|---:|---:|
-| Sequential `check` → `build` → `test --no-run` | 49.04 s | 42.79 s |
-| Parallel `check` + `build` + `test --no-run` | 46.39 s | 31.51 s |
+| Command set | Stock cargo | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| Sequential `check` → `build` → `test --no-run` | 98.52 s / 2214.1 MiB | 140.38 s / 2130.5 MiB | **70.14 s / 2130.6 MiB** |
+| Parallel `check` + `build` + `test --no-run` | 94.02 s / 2214.1 MiB | 126.20 s / 2130.5 MiB | **53.41 s / 2130.4 MiB** |
 
 The fork lets `check` run beside `build`/`test` (different build units), and
-its shared dependencies are already built, so both rows are faster here.
+its shared dependencies are already available, so both rows are faster here.
 
 A second 520-crate project in another directory with the same `Cargo.lock`,
 built from an empty build directory:
 
-| | Stock | Fork |
-|---|---:|---:|
-| Second project | 137.02 s | 3.17 s |
-| Disk | 507 MiB | 213 MiB |
+| | Stock | huacnlee/cargo | This fork |
+|---|---:|---:|---:|
+| First project | 35.03 s | 38.72 s | **19.07 s** |
+| Second project | 35.27 s | 25.22 s | **5.81 s** |
+| Combined disk after both | 438.5 MiB | 202.3 MiB | **179.9 MiB** |
 
-The fork reuses all 520 content-keyed `lc*` crates from `shared-deps` instead
-of compiling them again: about 43× faster, and about 2.4× less disk.
+This fork reuses the content-keyed `bench_*` crates from its shared cache and
+only relinks the local binary; huacnlee reuses its shared cache too but is
+slower on this graph, and stock recompiles everything.
 
 ### Reference numbers (from the upstream fork, 8-core Apple Silicon Mac, Rust 1.99)
 

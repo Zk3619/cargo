@@ -10,7 +10,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const asset = (file: string) => `${base}/${file}`;
 const root = language === 'en' ? '' : 'zh-CN/';
 
-const { stock, fork } = worktrees;
+const { stock, huacnlee, fork } = worktrees;
 const n = stock.length;
 const fmtMin = (s: number) => `${(s / 60).toFixed(1)} ${t.minutes}`;
 const fmtGB = (g: number) => `${g.toFixed(1)} GB`;
@@ -29,9 +29,9 @@ const growth = [
 ];
 const proof = [
   { label: t.diskUsed, big: fmtGB(forkDisk), cmp: t.diskCmp(fmtGB(stockDisk), (stockDisk / forkDisk).toFixed(1)),
-    bars: mini([['Cargo', 'stock', stockDisk], ['Fork', 'fork', forkDisk]], fmtGB) },
+    bars: mini([['Cargo', 'stock', stockDisk], ['huacnlee', 'huacnlee', huacnlee[2][1]], ['Fork', 'fork', forkDisk]], fmtGB) },
   { label: t.buildTime, big: fmtMin(forkTime), cmp: t.timeCmp(fmtMin(stockTime), (stockTime / forkTime).toFixed(1)),
-    bars: mini([['Cargo', 'stock', stockTime], ['Fork', 'fork', forkTime]], fmtMin) },
+    bars: mini([['Cargo', 'stock', stockTime], ['huacnlee', 'huacnlee', huacnlee.reduce((sum, row) => sum + row[0], 0)], ['Fork', 'fork', forkTime]], fmtMin) },
 ];
 const installers = [
   { id: 'unix', label: t.unix, prompt: '$ ', command: 'curl -fsSL https://zk3619.github.io/cargo/install.sh | sh' },
@@ -114,6 +114,7 @@ const copyIcon = '\u{F018F}';
     <p class="section-desc">{t.setup}</p>
     <ul class="legend">
       <li><span class="swatch stock"></span>Cargo</li>
+      <li><span class="swatch huacnlee"></span>{t.huacnlee}</li>
       <li><span class="swatch fork"></span>{t.thisFork}</li>
     </ul>
     <div class="growth">
@@ -126,6 +127,7 @@ const copyIcon = '\u{F018F}';
               {stock.map((_, i) => (
                 <div class="col">
                   <div class="b stock" style={`height:${(value(stock, i) / max) * 100}%`} title={fmt(value(stock, i))} />
+                  <div class="b huacnlee" style={`height:${(value(huacnlee, i) / max) * 100}%`} title={fmt(value(huacnlee, i))} />
                   <div class="b fork" style={`height:${(value(fork, i) / max) * 100}%`} title={fmt(value(fork, i))} />
                 </div>
               ))}
@@ -140,10 +142,10 @@ const copyIcon = '\u{F018F}';
     <h2>{t.largeTitle}</h2>
     <p class="section-desc">{t.largeSetup}</p>
     <table class="ref-table">
-      <thead><tr><th>Worktree</th><th>Stock</th><th>This fork</th></tr></thead>
+      <thead><tr><th>Worktree</th><th>Stock</th><th>huacnlee</th><th>This fork</th></tr></thead>
       <tbody>
         {largeWorktrees.stock.map((s, i) => (
-          <tr><td>{i + 1}</td><td>{s} s</td><td>{largeWorktrees.fork[i]} s</td></tr>
+          <tr><td>{i + 1}</td><td>{s} s</td><td>{largeWorktrees.huacnlee[i]} s</td><td>{largeWorktrees.fork[i]} s</td></tr>
         ))}
       </tbody>
     </table>
@@ -151,28 +153,28 @@ const copyIcon = '\u{F018F}';
     <h3>{t.largeEditsTitle}</h3>
     <p class="section-desc">{t.largeEditsSetup}</p>
     <table class="ref-table">
-      <thead><tr><th></th><th>Stock</th><th>This fork</th></tr></thead>
+      <thead><tr><th></th><th>Stock</th><th>huacnlee</th><th>This fork</th></tr></thead>
       <tbody>
-        <tr><td>Edit + rebuild (three runs)</td><td>{largeEdits.stock.edits.join(' / ')} s</td><td>{largeEdits.fork.edits.join(' / ')} s</td></tr>
-        <tr><td>Undo + rebuild</td><td>{largeEdits.stock.undo} s</td><td>{largeEdits.fork.undo} s</td></tr>
+        <tr><td>Edit + rebuild (median, different / same / mixed)</td><td>{largeEdits.stock.edits.join(' / ')} s</td><td>{largeEdits.huacnlee.edits.join(' / ')} s</td><td>{largeEdits.fork.edits.join(' / ')} s</td></tr>
+        <tr><td>Undo + rebuild</td><td>{largeEdits.stock.undo} s</td><td>{largeEdits.huacnlee.undo} s</td><td>{largeEdits.fork.undo} s</td></tr>
       </tbody>
     </table>
     <h3>{t.largeParallelTitle}</h3>
     <p class="section-desc">{t.largeParallelNote}</p>
     <table class="ref-table">
-      <thead><tr><th></th><th>Stock</th><th>This fork</th></tr></thead>
+      <thead><tr><th></th><th>Stock</th><th>huacnlee</th><th>This fork</th></tr></thead>
       <tbody>
-        <tr><td>check → build → test --no-run</td><td>{largeParallel.stock.sequential} s</td><td>{largeParallel.fork.sequential} s</td></tr>
-        <tr><td>check + build + test --no-run (parallel)</td><td>{largeParallel.stock.parallel} s</td><td>{largeParallel.fork.parallel} s</td></tr>
+        <tr><td>check → build → test --no-run</td><td>{largeParallel.stock.sequential} s</td><td>{largeParallel.huacnlee.sequential} s</td><td>{largeParallel.fork.sequential} s</td></tr>
+        <tr><td>check + build + test --no-run (parallel)</td><td>{largeParallel.stock.parallel} s</td><td>{largeParallel.huacnlee.parallel} s</td><td>{largeParallel.fork.parallel} s</td></tr>
       </tbody>
     </table>
     <h3>{t.largeReuseTitle}</h3>
     <p class="section-desc">{t.largeReuseNote}</p>
     <table class="ref-table">
-      <thead><tr><th></th><th>Stock</th><th>This fork</th></tr></thead>
+      <thead><tr><th></th><th>Stock</th><th>huacnlee</th><th>This fork</th></tr></thead>
       <tbody>
-        <tr><td>Second project</td><td>{largeReuse.stock.seconds} s</td><td>{largeReuse.fork.seconds} s</td></tr>
-        <tr><td>Disk</td><td>{(largeReuse.stock.bytes / 1048576).toFixed(0)} MiB</td><td>{(largeReuse.fork.bytes / 1048576).toFixed(0)} MiB</td></tr>
+        <tr><td>Second project</td><td>{largeReuse.stock.seconds} s</td><td>{largeReuse.huacnlee.seconds} s</td><td>{largeReuse.fork.seconds} s</td></tr>
+        <tr><td>Disk</td><td>{(largeReuse.stock.bytes / 1048576).toFixed(0)} MiB</td><td>{(largeReuse.huacnlee.bytes / 1048576).toFixed(0)} MiB</td><td>{(largeReuse.fork.bytes / 1048576).toFixed(0)} MiB</td></tr>
       </tbody>
     </table>
     <p class="section-desc" style="margin-top:24px" set:html={t.upstreamNote} />

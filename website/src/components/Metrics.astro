@@ -17,13 +17,13 @@ const t = copy[language];
         <h3>{text[i].title}</h3>
         <p class="note">{text[i].note}</p>
         {rows.map(([series, value]) => {
-          const pct = (value / max) * 78;
+          const pct = (value / max) * 62;
           return (
             <div class="row">
               <span class="who">{t.series[series]}</span>
               <div class="track">
                 <div class={`fill ${series}`} style={`width:${pct}%`} />
-                <span class="val" style={`left:${pct}%`}>{value}{unit}</span>
+                <span class="val" style={`left:${value === max ? Math.max(0, pct - 8) : pct}%`}>{value}{unit}</span>
               </div>
             </div>
           );

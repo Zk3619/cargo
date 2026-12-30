@@ -199,128 +199,140 @@ projects-max-size = "50 GiB"     # 所有其它项目构建目录合计上限；
 ### 本机实测（严格控制变量）
 
 环境：Windows 11（10.0.26300）、Intel Core i9-13980HX（24 核 / 32 线程）、31.6 GB 内存、
-Rust 1.99.1 stable（`rustc 1.99.1 (58cf8f9c3 2026-10-13)`）、官方 cargo 1.99.1
-（rustup 代理）对比本 fork（`cargo 1.102.0 (b08b06b21 2026-12-28)`，release 构建）、无编译器
-缓存。负载是一个合成 workspace：8 个串行 crate，加 `anyhow`、`thiserror`、`serde`（带
-`derive`）、`serde_json`、`regex`、`once_cell`、`rand`、`tokio`，共 34 个包；同一 commit 的
-3 个全新 git worktree 依次构建。数据来自一次 `bench_strict.py` 运行（三个循环），控制变量：
+Rust 1.99.1 stable（`rustc 1.99.1 (58cf8f9c3 2026-10-13)`）。每次对比三个候选：官方
+cargo 1.99.1、上游 `huacnlee/cargo` 1.102.0 release 构建、本 fork 1.102.0 release 构建；
+不使用编译器缓存。负载是合成 workspace：8 个串行 crate 加 `anyhow`、`thiserror`、`serde`
+（带 `derive`）、`serde_json`、`regex`、`once_cell`、`rand`、`tokio`，共 34 个包；
+另有使用相同 registry 依赖的 520 个 path crate workspace。下面数据均来自
+`bench_strict.py`，控制变量：
 
 - 每个候选在每个循环里各有**独立的全新仓库、worktree 和 `CARGO_HOME`**；两者只共享一份
   事先下载好的 registry 缓存副本，所以**都不联网、运行期间都不下载**（`CARGO_NET_OFFLINE=true`，
   提交好的 `Cargo.lock`）。
-- 每个循环**交换先后顺序**（官方→fork、fork→官方、…），系统预热不会偏向任何一方。
-- 磁盘按 inode 只计一次，项目 `target/` 与共享 `targets/` **合起来**统计：fork 的 `target/`
-  里是指向共享构建的硬链接，分开统计会重复计算。
+- 每个循环**轮换先后顺序**（官方→huacnlee→本 fork，再 huacnlee→本 fork→官方，…），
+  系统预热不会偏向任何一方。
+- 磁盘按 inode 只计一次，统计每个候选的项目 `target/` 与其共享构建目录：既包括本 fork 的
+  `shared-targets/`，也包括 `huacnlee/cargo` 的 `CARGO_HOME/targets/`；只统计项目
+  `target/` 会低估两者的占用。
 
 每个循环三个 worktree 的构建耗时（秒）：
 
-| 循环 | 官方（wt1、wt2、wt3） | 本 fork（wt1、wt2、wt3） |
-|---|---|---|
-| 1（官方先） | 7.48 / 7.26 / 7.23 | 6.48 / 0.64 / 0.69 |
-| 2（fork 先） | 7.84 / 7.59 / 7.71 | 6.51 / 0.56 / 0.47 |
-| 3（官方先） | 7.71 / 7.74 / 7.51 | 6.59 / 0.52 / 0.67 |
+| 循环 | 官方 | huacnlee/cargo | 本 fork |
+|---|---|---|---|
+| 1（官方先） | 7.19 / 7.53 / 7.15 | 6.40 / 0.50 / 0.48 | 6.48 / 0.32 / 0.35 |
+| 2（huacnlee 先） | 7.78 / 7.70 / 7.67 | 6.66 / 0.45 / 0.46 | 6.33 / 0.30 / 0.29 |
+| 3（本 fork 先） | 7.87 / 7.81 / 7.91 | 6.84 / 0.50 / 0.49 | 7.08 / 0.35 / 0.39 |
 
 三个 worktree 建完后的磁盘占用（各循环一致）：
 
-| | 官方 | 本 fork |
-|---|---:|---:|
-| 项目 `target/` 目录 | 582 MiB | 1.4 MiB（硬链接） |
-| 共享 `targets/` | — | 151.8 MiB |
-| **合计** | **582 MiB** | **151.9 MiB** |
+| | 官方 | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| 项目 `target/` 目录 | 581.4 MiB | 1.4 MiB | 1.4 MiB |
+| 共享构建存储 | — | 150.3 MiB（`CARGO_HOME/targets`） | 150.3 MiB（`shared-targets`） |
+| **合计** | **193.8 MiB 实际占用** | **151.7 MiB** | **151.7 MiB** |
 
-官方 Cargo 在每个 worktree 里把 34 个包全量重编（每次约 7.5 s，共三次）。本 fork 只在
-第一个 worktree 编一次（约 6.5 s，与官方单次构建持平——共享不增加首次构建成本），后两个
-worktree 只链接各自的二进制（0.47–0.69 s）：单次构建约快 12 倍，磁盘省 3.8 倍。
+官方 Cargo 在每个 worktree 里把 34 个包全量重编（每次约 7.7 s）。`huacnlee/cargo` 与本
+fork 都只编一次并在后续 worktree 复用；本 fork 复用后的 worktree 约 0.29–0.39 s，
+huacnlee 约 0.45–0.55 s；两者按 inode 去重的总占用都约 152 MiB，官方为 194 MiB。
 
-复现：`python -I bench_strict.py --stock <官方 cargo> --fork <本 fork cargo>
---work-dir <工作目录>`（脚本就在本仓库里）。
+复现矩阵：
 
-在 worktree 2 里编辑串行链中间的 `bench_4` 再重建：5 次真实改内容，最后撤销：
+```text
+python -I bench_strict.py --stock <stock-cargo> \
+  --huacnlee <huacnlee-cargo> --fork <fork-cargo> \
+  --workspace-sizes 34 520 --cycles 3 --cross-project --work-dir <dir>
+```
 
-| 步骤 | 官方 | 本 fork |
-|---|---:|---:|
-| 编辑后重建（5 次耗时范围） | 1.05–1.26 s | 1.02–1.16 s |
-| 撤销后重建 | 1.30 s | 0.60 s |
+在已预热的 worktree 2 上，模拟三种多 Agent 编辑模式并重建（各 3 轮后撤销）。表中为
+3 轮中位数；磁盘为编辑后按 inode 去重的总占用：
 
-编辑延迟双方基本持平（本 fork 略快一点），撤销后重建本 fork 快约 2 倍——未修改的构建产物
-仍在共享目录里，可直接复用。
+| 编辑模式 | 官方 | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| 不同文件 | 1.50 s / 194.1 MiB | 1.24 s / 153.5 MiB | **1.08 s / 153.5 MiB** |
+| 相同文件（三个 Agent） | 1.31 s / 194.1 MiB | 1.09 s / 153.5 MiB | **0.95 s / 153.5 MiB** |
+| 不同 + 相同混合 | 1.35 s / 194.1 MiB | 1.12 s / 153.5 MiB | **0.99 s / 153.5 MiB** |
+| 编辑后撤销 | 1.33–1.65 s | 1.11–1.27 s | **0.92–1.07 s** |
 
-### 同一内存态下 `check` / `build` / `test` 的并行
+三种模式不是等价负载：编辑一个文件只让一个链单元失效，编辑三个文件会影响更多下游单元。
+每个候选都在同一已预热 worktree 上执行真实源码内容修改和撤销轮次。
 
-在同一套已构建的 worktree 上，把 `check`、`build`、`test --no-run` 依次执行（串行）与三者
-同时启动（并行）比较总墙钟时间：
+### 同一冷态 worktree 上 `check` / `build` / `test` 的并行
 
-| 命令组合 | 官方 cargo | 本 fork |
-|---|---:|---:|
-| 串行 `check` → `build` → `test --no-run` | 0.43 s | 1.08 s |
-| 并行 `check` + `build` + `test --no-run` | 0.30 s | 0.71 s |
+在带混合多 Agent 编辑的冷态 worktree 上，先串行执行 `check`、`build`、`test --no-run`，
+再从冷态并行同时启动三者，比较总墙钟时间与按 inode 去重的磁盘占用：
+
+| 命令组合 | 官方 cargo | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| 串行 `check` → `build` → `test --no-run` | 13.78 s / 260.9 MiB | 9.32 s / 185.1 MiB | **8.64 s / 185.1 MiB** |
+| 并行 `check` + `build` + `test --no-run` | 13.42 s / 260.9 MiB | 8.89 s / 185.1 MiB | **7.36 s / 184.8 MiB** |
 
 `check` 与 `build`/`test` 的编译单元目录互不重叠，本 fork 允许 `check` 与其并行；官方 cargo
-里这批命令都在同一把 build-dir 锁上排队。
-
-在**热态** worktree 上，本 fork 的单条命令仍然更慢（并行那一行也更慢）：无变化的命令还要重算
-workspace 各 path crate 的内容哈希（共享单元的 content key）、跑构建目录的记录工作（GC 尺寸统计、
-逐单元 last-use 标记），而官方 cargo 直接跳过。热态单条 `build` 官方 0.15 s、本 fork 0.36 s，
-本轮之前是 0.46 s：一个 checkout 的 Git 仓库只发现一次而不再每个包一次，GC 也不再为每个单元
-拉起线程池、无变化的构建不再重新遍历所有 live 单元去量大小。这是为了让**冷态**的新 worktree
-能复用全部产物所付的代价（见上表）；冷构建时差距消失。
+里这批命令都在同一把 build-dir 锁上排队。并行比串行快；但由于三者共享同一 workspace 和
+CPU 资源，这里的提升是温和的。
 
 ### 本机跨项目依赖复用（第二个项目）
 
-两个不同目录、相同依赖和 `Cargo.lock` 的项目先后构建：
+两个不同目录、源码/依赖和 `Cargo.lock` 相同、构建目录为空的 34-crate 项目先后构建：
 
-| | 官方 | 本 fork |
-|---|---:|---:|
-| 第一个项目（空目录） | 7.75 s | 7.16 s |
-| 第二个项目（空目录） | 7.92 s | 1.26 s |
-| 两个项目 `target/` 合计 | 388 MiB | 2.9 MiB + 153.6 MiB 共享 |
+| | 官方 | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| 第一个项目（空构建目录） | 8.26 s | 7.11 s | 6.91 s |
+| 第二个项目（空构建目录） | 7.90 s | 1.28 s | **1.07 s** |
+| 两个项目完成后的合并磁盘占用 | 387.6 MiB | 153.5 MiB | **153.5 MiB** |
 
-官方第二个项目仍要重编全部 34 个包；本 fork 直接从整机 `shared-deps` 缓存复用依赖（只
-编译 2 个本地 crate），快约 6 倍。
+官方第二个项目仍要重编全部 34 个包。两个共享实现都复用第一个项目的产物；本 fork 的按内容
+分键复用略快于 huacnlee，两者都只保留一份去重后的共享缓存。
 
 ### 大规模 workspace（520 个 crate）
 
-本机（Windows 11、Intel i9-13980HX、Rust 1.99.1；官方 cargo 1.99.1 对比本 fork 的
-release 构建）上合成的 520 个 path crate workspace，同一 commit 的 3 个全新 worktree，各构建一次。
-第一个 crate 引入与上面相同的 registry 依赖，其余 crate 按层依赖前面的 crate。
+本机（Windows 11、Intel i9-13980HX、Rust 1.99.1；官方 cargo 1.99.1 对比 huacnlee/cargo
+1.102.0 与本 fork 1.102.0 release 构建）上合成的 520 个 path crate workspace，同一 commit 的
+3 个全新 worktree，各构建一次。第一个 crate 引入与上面相同的 registry 依赖，其余 crate 按层
+依赖前面的 crate。
 
-| | 官方 cargo | 本 fork |
-|---|---:|---:|
-| Worktree 1 | 125.37 s | 132.04 s |
-| Worktree 2 | 125.23 s | 10.48 s |
-| Worktree 3 | 135.55 s | 10.81 s |
-| 三个 worktree 后的磁盘（按 inode 去重） | 946 MiB | 263 MiB |
+| | 官方 cargo | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| Worktree 1 | 33.44 s | 37.24 s | **23.02 s** |
+| Worktree 2 | 33.66 s | 23.05 s | **4.33 s** |
+| Worktree 3 | 33.82 s | 23.65 s | **4.78 s** |
+| 三个 worktree 后的磁盘（按 inode 去重） | 219.3 MiB | 176.1 MiB | **176.5 MiB** |
 
-官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。本 fork 只编译一次（首次因共享目录
-的记录略慢），从第 2 个 worktree 起直接复用：单次构建快约 12 倍，磁盘省 3.6 倍。
+官方 Cargo 在每个 worktree 里都重新编译全部 520 个 crate。huacnlee 与本 fork 都只编译一次
+并在后续 worktree 复用；本 fork 的按内容分键 workspace unit 在这个图上让后续 worktree 比
+huacnlee 快约五倍，去重后的磁盘占用几乎相同。
 
-在 worktree 2 里编辑链条中间的 `lc260` 再重建，3 次真实改内容，最后撤销：
+在 worktree 2 上执行同样的三种多 Agent 编辑模式（各 3 轮后撤销）。表中为 3 轮中位数；磁盘为
+编辑后按 inode 去重的总占用：
 
-| 步骤 | 官方 | 本 fork |
-|---|---:|---:|
-| 编辑后重建（三次） | 83.80 / 93.00 / 87.09 s | 74.95 / 86.83 / 82.91 s |
-| 撤销后重建 | 83.81 s | 12.82 s |
+| 编辑模式 | 官方 | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| 不同文件 | 8.18 s / 222.1 MiB | 27.27 s / 179.4 MiB | **7.88 s / 179.8 MiB** |
+| 相同文件（三个 Agent） | 6.16 s / 222.1 MiB | 25.17 s / 179.4 MiB | **6.49 s / 179.7 MiB** |
+| 不同 + 相同混合 | 8.20 s / 222.1 MiB | 27.59 s / 179.4 MiB | **7.93 s / 179.7 MiB** |
+| 撤销 | 6.23–8.20 s | 26.70–27.74 s | **6.58–8.19 s** |
 
-编辑都会重编同样的下游一半；撤销时本 fork 快约 6.5 倍——未修改的构建还在，可直接复用。
+编辑会重编受影响的下游图。在这个 520-crate 合成图上，本 fork 的编辑轮次接近官方且明显快于
+huacnlee，同时保持共享缓存去重后的磁盘优势。
 
-在同一热态 worktree 上依次、再同时跑 `check`、`build`、`test --no-run`：
+在带混合编辑的冷态 worktree 上依次、再同时跑 `check`、`build`、`test --no-run`：
 
-| 命令组合 | 官方 cargo | 本 fork |
-|---|---:|---:|
-| 串行 `check` → `build` → `test --no-run` | 49.04 s | 42.79 s |
-| 并行 `check` + `build` + `test --no-run` | 46.39 s | 31.51 s |
+| 命令组合 | 官方 cargo | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| 串行 `check` → `build` → `test --no-run` | 98.52 s / 2214.1 MiB | 140.38 s / 2130.5 MiB | **70.14 s / 2130.6 MiB** |
+| 并行 `check` + `build` + `test --no-run` | 94.02 s / 2214.1 MiB | 126.20 s / 2130.5 MiB | **53.41 s / 2130.4 MiB** |
 
-本 fork 允许 `check` 与 `build`/`test` 并行（编译单元不重叠），共享依赖也已编译好，所以两行都更快。
+本 fork 允许 `check` 与 `build`/`test` 并行（编译单元不重叠），共享依赖也已可用，所以两行都更快。
 
 另一个目录里、`Cargo.lock` 相同的第二个 520-crate 项目，从空构建目录开始：
 
-| | 官方 | 本 fork |
-|---|---:|---:|
-| 第二个项目 | 137.02 s | 3.17 s |
-| 磁盘 | 507 MiB | 213 MiB |
+| | 官方 | huacnlee/cargo | 本 fork |
+|---|---:|---:|---:|
+| 第一个项目 | 35.03 s | 38.72 s | **19.07 s** |
+| 第二个项目 | 35.27 s | 25.22 s | **5.81 s** |
+| 两个项目完成后的合并磁盘 | 438.5 MiB | 202.3 MiB | **179.9 MiB** |
 
-本 fork 直接从 `shared-deps` 复用全部 520 个按内容分键的 `lc*` crate，不再重新编译：快约 43 倍，
-磁盘也省约 2.4 倍。
+本 fork 从共享缓存复用按内容分键的 `bench_*` crate 并重新链接本地二进制；huacnlee 也会复用
+共享缓存，但在这个图上更慢；官方则全部重编。
 
 ### 参考数据（上游 fork，8 核 Apple Silicon Mac，Rust 1.99）
 

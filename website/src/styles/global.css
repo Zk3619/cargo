@@ -179,6 +179,7 @@ section > h2 { font-size: 1.5rem; }
 .fill { height: 100%; background: var(--c); box-shadow: inset 0 0 0 1px var(--o, transparent); }
 .val { position: absolute; top: 0; height: 22px; display: flex; align-items: center; padding-left: 8px; white-space: nowrap; color: var(--color-text); font-weight: 500; }
 .fork { --c: var(--color-brand); }
+.huacnlee { --c: #fab387; --o: var(--color-border-strong); }
 .nightly { --c: var(--color-brand-soft); --o: var(--color-brand); }
 .stock { --c: var(--color-border-strong); }
 

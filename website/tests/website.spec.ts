@@ -100,6 +100,8 @@ test('both languages render every measurement', async ({ page }) => {
     await page.goto(route);
     await expect(page.locator('.metric')).toHaveCount(6);
     await expect(page.locator('.proof .stat-big strong').first()).toHaveText('0.1 GB');
+    await expect(page.locator('.ref-table').first().locator('thead')).toContainText('huacnlee');
+    await expect(page.locator('.ref-table').first().locator('tbody tr').first()).toContainText('33.44');
     await expect(page.locator('.col')).toHaveCount(6);
     await expect(page.locator('.changes li')).toHaveCount(14);
   }
