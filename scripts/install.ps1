@@ -27,7 +27,8 @@ $backup = Join-Path $Dir 'cargo.rustup.exe'
 # What the install changed in rustup's own settings, so -Uninstall can undo it:
 # the auto-self-update value it replaced, and whether it added Cranelift.
 $keep = Join-Path $Dir '.cargo-fork'
-$rustupSettings = Join-Path (if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }) 'settings.toml'
+$rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }
+$rustupSettings = Join-Path $rustupHome 'settings.toml'
 
 function Test-ForkCargo([string]$Path) {
     [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Path)).Contains('Zk3619/cargo')

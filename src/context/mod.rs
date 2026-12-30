@@ -1571,17 +1571,18 @@ fn registry_name(gctx: &GlobalContext, sid: &SourceId) -> CargoResult<Option<Str
 /// The directory holding every project's build-dir and the shared dependency
 /// build-dir: `{cargo-cache-home}/targets/` unless `build.gc.home` or
 /// `CARGO_SHARED_HOME` moves it (a system drive without room for the shared
-/// build-dirs). A configured relative path resolves against the working
-/// directory.
+/// build-dirs). `CARGO_SHARED_HOME` takes precedence over `build.gc.home`; an
+/// empty environment value is ignored. A configured relative path resolves
+/// against the working directory.
 pub fn shared_targets_dir(gctx: &GlobalContext) -> PathBuf {
     let configured = gctx
-        .build_config()
-        .ok()
-        .and_then(|c| c.gc.as_ref()?.home.clone())
+        .get_env_os("CARGO_SHARED_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| dir.to_string_lossy().into_owned())
         .or_else(|| {
-            gctx.get_env_os("CARGO_SHARED_HOME")
-                .filter(|dir| !dir.is_empty())
-                .map(|dir| dir.to_string_lossy().into_owned())
+            gctx.build_config()
+                .ok()
+                .and_then(|c| c.gc.as_ref()?.home.clone())
         });
     match configured {
         Some(dir) => gctx.cwd().join(dir),

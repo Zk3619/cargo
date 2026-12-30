@@ -2522,3 +2522,68 @@ fn shared_home_from_config() {
     assert!(p.root().join("from-config/shared-deps").is_dir());
     assert!(!paths::cargo_home().join("targets").exists());
 }
+
+#[cargo_test]
+fn shared_home_env_overrides_config() {
+    let p = project()
+        .file("src/lib.rs", "")
+        .file(".cargo/config.toml", "[build.gc]\nhome = 'from-config'\n")
+        .build();
+    let from_env = paths::root().join("from-env");
+
+    fork_cargo(&p, "build")
+        .env("CARGO_SHARED_HOME", &from_env)
+        .run();
+
+    assert!(from_env.join("shared-deps").is_dir());
+    assert!(!p.root().join("from-config").exists());
+    assert!(!paths::cargo_home().join("targets").exists());
+}
+
+#[cargo_test]
+fn shared_home_empty_env_falls_back_to_config() {
+    let p = project()
+        .file("src/lib.rs", "")
+        .file(".cargo/config.toml", "[build.gc]\nhome = 'from-config'\n")
+        .build();
+
+    fork_cargo(&p, "build").env("CARGO_SHARED_HOME", "").run();
+
+    assert!(p.root().join("from-config/shared-deps").is_dir());
+    assert!(!paths::cargo_home().join("targets").exists());
+}
+
+#[cargo_test]
+fn doctor_reports_shared_home_source() {
+    let p = project()
+        .file("src/lib.rs", "")
+        .file(".cargo/config.toml", "[build.gc]\nhome = 'from-config'\n")
+        .build();
+    let from_env = paths::root().join("from-env");
+
+    fork_cargo(&p, "doctor")
+        .with_stderr_contains("[..]build.gc.home = \"from-config\"[..]")
+        .with_stderr_contains("[..]is relative: it resolves against the working directory[..]")
+        .run();
+
+    fork_cargo(&p, "doctor")
+        .env("CARGO_SHARED_HOME", &from_env)
+        .with_stderr_contains("[..]CARGO_SHARED_HOME = \"[..]from-env\"[..]")
+        .with_stderr_does_not_contain("[..]is relative:")
+        .run();
+}
+
+#[cargo_test]
+fn clean_shared_uses_configured_home() {
+    let p = project()
+        .file("src/lib.rs", "")
+        .file(".cargo/config.toml", "[build.gc]\nhome = 'from-config'\n")
+        .build();
+    let shared = p.root().join("from-config/shared-deps");
+    fs::create_dir_all(shared.join("debug/deps")).unwrap();
+
+    fork_cargo(&p, "clean --shared").run();
+
+    assert!(!shared.exists());
+    assert!(!paths::cargo_home().join("targets/shared-deps").exists());
+}

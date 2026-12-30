@@ -621,9 +621,16 @@
       ]
     },
     "BuildDirGcConfig": {
-      "description": "Configuration for automatic build-dir garbage collection.\n\n```toml\n[build.gc]\nenabled = true\nmax-unused = \"1 day\"\nmax-size = \"auto\" # twice the largest build of the last max-unused\nfrequency = \"1 hour\"\n```",
+      "description": "Configuration for automatic build-dir garbage collection.\n\n```toml\n[build.gc]\nenabled = true\nmax-unused = \"12 hours\"\nmax-size = \"auto\" # twice the largest build of the last max-unused\nfrequency = \"1 hour\"\nkeep-incremental = 2\n```",
       "type": "object",
       "properties": {
+        "home": {
+          "description": "Directory holding every project's build-dir and the shared dependency\nbuild-dir, in place of `{cargo-cache-home}/targets/`. Relative paths\nresolve against the working directory; `CARGO_SHARED_HOME` overrides\nit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "enabled": {
           "type": [
             "boolean",
@@ -671,6 +678,15 @@
             "string",
             "null"
           ]
+        },
+        "keep-incremental": {
+          "description": "Incremental dirs kept per crate name while the crate was edited in the\nlast 6 hours; older crates keep only the newest. Defaults to 2.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         }
       }
     },

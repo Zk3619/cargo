@@ -112,13 +112,16 @@ sh scripts/install.sh --no-guard                                   # 不装守�
 
 ## 改了什么
 
-- **每个项目一个构建目录。** 你的 crate 编到 `~/.cargo/targets/<name>-<hash>/`；hash 来自仓库的
+- **每个项目一个构建目录。** 你的 crate 编到 `<共享根目录>/<name>-<hash>/`；共享根目录默认是
+  `~/.cargo/targets`，可用 `[build.gc] home` 或 `CARGO_SHARED_HOME` 改到别处；hash 来自仓库的
   `origin` remote（没有就取主 `.git` 目录），所以不管 worktree 建在哪，所有 worktree、同一仓库的
   所有克隆都落到同一处。二进制仍然出现在 `./target`。
-- **目录固定。** `./target` 和 `~/.cargo/targets` 不能挪：`--target-dir`、`CARGO_TARGET_DIR`、
-  `build.target-dir`、`build.build-dir` 会被忽略并给出警告，免得旗标、环境变量或工具把产物打散到
-  别处。（本 fork 新增 `build.gc.home` / `CARGO_SHARED_HOME` 作为「正规的」搬家方式。）
-- **依赖全项目共享。** registry 和 git 依赖在 `~/.cargo/targets/shared-deps/` 只编一次，同一版本、
+- **共享存储可配置。** 共享根目录不再被绑死在系统盘：在 `config.toml` 写
+  `[build.gc] home = "D:/cargo/targets"`，或用 `CARGO_SHARED_HOME` 环境变量为单次命令覆盖 TOML。
+  绝对路径可以指向其他盘；相对路径相对当前工作目录解析。`cargo doctor` 会显示当前生效的来源。
+  `./target` 仍只作为二进制输出目录：`--target-dir`、`CARGO_TARGET_DIR`、`build.target-dir`、
+  `build.build-dir` 仍会被忽略并给出警告，避免把中间构建产物打散到别处。
+- **依赖全项目共享。** registry 和 git 依赖在 `<共享根目录>/shared-deps/` 只编一次，同一版本、
   features 和 profile 的任意项目都能复用——就像 Go 的构建缓存。构建方式不同的项目（别的 linker、
   不同的 `RUSTFLAGS`、build script 监视的变量不同）各留一份，不会互相重建。`cargo check`、
   clippy、rust-analyzer 和 `cargo doc` 共用同一份结果：build 之后再 check，只需要看自己的 crate。
@@ -127,7 +130,7 @@ sh scripts/install.sh --no-guard                                   # 不装守�
   改一个测试或二进制只重建那个 target。build script 也按 `rerun-if-changed` /
   `rerun-if-env-changed` 的内容共享。build script 什么都没打印、提到了 checkout 路径、监视了不存在
   的文件或 git 元数据，以及自己读自身路径（`env!("CARGO_MANIFEST_DIR")`）的 crate，仍然按
-  worktree 各编各的。按内容分键的 unit 放在 `~/.cargo/targets/shared-deps/`，所以另一个项目
+  worktree 各编各的。按内容分键的 unit 放在 `<共享根目录>/shared-deps/`，所以另一个项目
   目录里相同内容的 workspace crate 也能直接复用。worktree 之间还共享 rustc 的增量缓存，所以新 worktree 的第一次编辑也是增量
   的。为了让这一点成立，rustc 把编译目录记作 `.`（`-Zremap-cwd-prefix=.`；stable 上通过
   `RUSTC_BOOTSTRAP=1`，并且禁止任何 `#![feature]`），所以调试器请从 workspace 根目录启动。
@@ -139,7 +142,7 @@ sh scripts/install.sh --no-guard                                   # 不装守�
 - **增量缓存按活跃程度裁剪。** 某个 crate 在最近 6 小时内被编辑过，就最多保留 **2** 份增量目录
   （来回改保持快）；否则只留最新一份。可用 `build.gc.keep-incremental` 调整。
 - **两个新命令。**
-  - `cargo clean --shared`（可加 `--dry-run`）一条命令清空 `~/.cargo/targets/shared-deps`
+  - `cargo clean --shared`（可加 `--dry-run`）一条命令清空 `<共享根目录>/shared-deps`
     这个整机依赖缓存，不动你的项目。
   - `cargo doctor` 打印生效的构建目录、共享目录及其大小、GC 设置，并对磁盘将满、`build.gc.home`
     写成相对路径等问题给出警告。
@@ -162,7 +165,8 @@ sh scripts/install.sh --no-guard                                   # 不装守�
 # ~/.cargo/config.toml（Windows：%USERPROFILE%\.cargo\config.toml）
 [build.gc]
 enabled = true
-home = "D:/rust-build/targets"   # 共享构建目录放到这里；相对路径相对当前目录
+home = "D:/cargo/targets"        # 共享构建根目录；默认 ~/.cargo/targets。
+                                 # 绝对路径可跨盘；相对路径相对当前工作目录
 max-unused = "12 hours"          # 多久没用的 unit 会被删
 max-size = "auto"                # 或 "15 GiB"、"none"；默认是最大构建的 2 倍
 frequency = "1 hour"             # 或 "always"、"never"
@@ -176,7 +180,7 @@ projects-max-size = "50 GiB"     # 所有其它项目构建目录合计上限；
 
 | 变量 | 作用 |
 |---|---|
-| `CARGO_SHARED_HOME` | 等价于 `build.gc.home`，且优先级更高，可只对一次命令生效 |
+| `CARGO_SHARED_HOME` | 共享构建根目录；优先级高于 `build.gc.home`，可只对一次命令生效（空值回退到 TOML） |
 | `CARGO_SHARED_DEPS=0` | 让依赖留在项目构建目录里 |
 | `CARGO_CHECK_SHARED_DEPS=0` | `cargo check` 只检查依赖，不复用 build 结果 |
 | `CARGO_SHARE_WORKSPACE_UNITS=0` | workspace crate 按 worktree 各编各的 |

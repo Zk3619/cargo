@@ -19,7 +19,8 @@ $keep = Join-Path $InstallDir '.cargo-fork'
 function Test-ForkCargo([string]$Path) {
     [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Path)).Contains('Zk3619/cargo')
 }
-$rustupSettings = Join-Path (if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }) 'settings.toml'
+$rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }
+$rustupSettings = Join-Path $rustupHome 'settings.toml'
 # Records what the install is about to change in rustup's settings, once.
 function Save-RustupState {
     New-Item -ItemType Directory -Path $keep -Force | Out-Null

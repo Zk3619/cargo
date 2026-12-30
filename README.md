@@ -110,17 +110,22 @@ curl -fsSL https://zk3619.github.io/cargo/install.sh | sh -s -- --uninstall
 ## What changes
 
 - **One build directory per project.** Your crates build in
-  `~/.cargo/targets/<name>-<hash>/`; the hash comes from the repository's
+  `<shared-root>/<name>-<hash>/`; the shared root defaults to
+  `~/.cargo/targets`, can be changed with `[build.gc] home` or
+  `CARGO_SHARED_HOME`, and the hash comes from the repository's
   `origin` remote (or, without one, its main `.git` directory), so every
   worktree and every clone of the same repository lands there wherever it is
   created. Binaries still appear in `./target`.
-- **Fixed directories.** `./target` and `~/.cargo/targets` cannot be moved:
+- **Configurable shared storage.** The shared roots are not tied to the
+  system drive: set `[build.gc] home = "D:/cargo/targets"` in
+  `config.toml`, or set `CARGO_SHARED_HOME` to override the TOML value for one
+  command. An absolute path can point to another drive; a relative path
+  resolves against the working directory. `cargo doctor` shows which source
+  won. `./target` is still the binary output directory:
   `--target-dir`, `CARGO_TARGET_DIR`, `build.target-dir` and `build.build-dir`
-  are ignored with a warning, so no flag, env var or tool can scatter build
-  output elsewhere. (This fork adds `build.gc.home` / `CARGO_SHARED_HOME` as the
-  supported way to relocate the shared roots.)
+  are ignored with a warning for intermediate build storage.
 - **Dependencies are shared by every project.** Registry and git dependencies
-  build once in `~/.cargo/targets/shared-deps/` and are reused by any project
+  build once in `<shared-root>/shared-deps/` and are reused by any project
   that needs the same version, features and profile — the way Go's build cache
   works. Projects that build them differently (another linker or `RUSTFLAGS`,
   other values of the variables a build script watches) keep a copy each
@@ -133,7 +138,7 @@ curl -fsSL https://zk3619.github.io/cargo/install.sh | sh -s -- --uninstall
   switching back to a branch reuses what it built before. Editing a test or a
   binary rebuilds only that target. A build script's run is shared too, by the
   content of what its `rerun-if-changed` and `rerun-if-env-changed` name.
-  The same content-keyed units live in `~/.cargo/targets/shared-deps/`, so
+  The same content-keyed units live in `<shared-root>/shared-deps/`, so
   another project directory with the same workspace crates reuses them too.
   Worktrees also share rustc's incremental caches, so the first edit in a new
   worktree is incremental too. For this rustc records `.` as the compile
@@ -155,7 +160,7 @@ curl -fsSL https://zk3619.github.io/cargo/install.sh | sh -s -- --uninstall
   Configurable with `build.gc.keep-incremental`.
 - **New commands.**
   - `cargo clean --shared` (or `--dry-run`) empties
-    `~/.cargo/targets/shared-deps` — the machine-wide dependency cache — in one
+    `<shared-root>/shared-deps` — the machine-wide dependency cache — in one
     command, without touching your projects.
   - `cargo doctor` prints the active build dir, the shared dirs and their sizes,
     the GC settings in effect, and warns about a nearly full disk or a relative
@@ -182,8 +187,9 @@ Every behaviour above is a default. To change one:
 # ~/.cargo/config.toml
 [build.gc]
 enabled = true
-home = "D:/rust-build/targets"   # move the shared roots; relative paths resolve
-                                 # against the working directory
+home = "D:/cargo/targets"        # shared build root; default ~/.cargo/targets.
+                                 # Absolute paths can cross drives; relative
+                                 # paths resolve against the working directory
 max-unused = "12 hours"          # unused build units
 max-size = "auto"                # or "15 GiB", "none"; twice the largest build
 frequency = "1 hour"             # or "always", "never"
@@ -197,7 +203,7 @@ Environment switches:
 
 | Variable | Effect |
 |---|---|
-| `CARGO_SHARED_HOME` | Alternative to `build.gc.home`; overrides it for one command |
+| `CARGO_SHARED_HOME` | Shared build root; overrides `build.gc.home` for one command (empty value falls back to TOML) |
 | `CARGO_SHARED_DEPS=0` | Keep dependencies in the project's build directory |
 | `CARGO_CHECK_SHARED_DEPS=0` | Only check dependencies inside `cargo check` |
 | `CARGO_SHARE_WORKSPACE_UNITS=0` | Build your crates per worktree instead of shared |

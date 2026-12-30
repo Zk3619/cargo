@@ -11,7 +11,6 @@ use cargo::context;
 use cargo::util::GlobalContext;
 use cargo::util::HumanBytes;
 use cargo_util::du;
-use cargo_util_config::schema::BuildDirGcConfig;
 
 use crate::command_prelude::*;
 
@@ -36,14 +35,20 @@ pub fn exec(gctx: &mut GlobalContext, args: &ArgMatches) -> CliResult {
 
     let gc = gctx.build_config()?.gc.as_ref();
     let shared = context::shared_targets_dir(gctx);
+    let env_home = gctx
+        .get_env_os("CARGO_SHARED_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| dir.to_string_lossy().into_owned());
+    let config_home = gc.and_then(|c| c.home.as_deref());
     gctx.shell().status(
         "Shared dir",
         format!(
             "{} ({})",
             shared.display(),
-            match gc.and_then(|c| c.home.as_deref()) {
-                Some(home) => format!("build.gc.home = {home:?}"),
-                None => "default".to_owned(),
+            match (&env_home, config_home) {
+                (Some(home), _) => format!("CARGO_SHARED_HOME = {home:?}"),
+                (None, Some(home)) => format!("build.gc.home = {home:?}"),
+                (None, None) => "default".to_owned(),
             }
         ),
     )?;
@@ -70,7 +75,7 @@ pub fn exec(gctx: &mut GlobalContext, args: &ArgMatches) -> CliResult {
         },
     )?;
 
-    let warnings = diagnose(&shared, gc);
+    let warnings = diagnose(&shared, config_home, env_home.is_some());
     for warning in &warnings {
         gctx.shell().warn(warning)?;
     }
@@ -91,7 +96,7 @@ fn dir_state(dir: &Path) -> String {
 }
 
 /// What tends to go wrong on a machine.
-fn diagnose(shared: &Path, gc: Option<&BuildDirGcConfig>) -> Vec<String> {
+fn diagnose(shared: &Path, config_home: Option<&str>, env_home: bool) -> Vec<String> {
     let mut warnings = Vec::new();
     if let Some((free, total)) = build_dir_gc::disk_space(shared) {
         let share = free as f64 / total as f64;
@@ -106,7 +111,8 @@ fn diagnose(shared: &Path, gc: Option<&BuildDirGcConfig>) -> Vec<String> {
             ));
         }
     }
-    if let Some(home) = gc.and_then(|c| c.home.as_deref())
+    if !env_home
+        && let Some(home) = config_home
         && Path::new(home).is_relative()
     {
         warnings.push(format!(
