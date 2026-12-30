@@ -426,6 +426,7 @@ fn rustc(
 
     let name = unit.pkg.name();
 
+    let outputs = build_runner.outputs(unit)?;
     let root = build_runner.files().output_dir(unit);
     let incremental = unit.profile.incremental;
 
@@ -575,6 +576,31 @@ fn rustc(
             }
             None => None,
         };
+
+        for output in outputs.iter() {
+            // If there is both an rmeta and rlib, rustc will prefer to use the
+            // rlib, even if it is older. Therefore, we must delete the rlib to
+            // force using the new rmeta.
+            if output.path.extension() == Some(OsStr::new("rmeta")) {
+                let dst = root.join(&output.path).with_extension("rlib");
+                if dst.exists() {
+                    paths::remove_file(&dst)?;
+                }
+            }
+
+            // Some linkers do not remove the executable, but truncate and modify it.
+            // That results in the old hard-link being modified even after renamed.
+            // We delete the old artifact here to prevent this behavior from confusing users.
+            // See rust-lang/cargo#8348.
+            if output.hardlink.is_some() && output.path.exists() {
+                _ = paths::remove_file(&output.path).map_err(|e| {
+                    tracing::debug!(
+                        "failed to delete previous output file `{:?}`: {e:?}",
+                        output.path
+                    );
+                });
+            }
+        }
 
         output_options.remove_old_cache();
         state.running(&rustc);
