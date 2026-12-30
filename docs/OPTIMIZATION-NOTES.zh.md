@@ -35,6 +35,7 @@
 7 天 / 50 GiB 上限）。用户以为 `cargo clean` 清干净了，实际 `~/.cargo/targets` 还是满的。
 
 **已做**：`cargo clean --shared`（可 `--dry-run`）一条命令清空 `shared-deps/`，
+`cargo clean -p <crate>` 同时删项目构建目录和 `shared-deps` 里对应的 path crate unit，
 并有 `cargo doctor` 打印各目录占用与 GC 设置——把「你不知道磁盘为什么还满」变成显式操作。
 
 ### A3. 项目 build 目录里的增量缓存是最大头

@@ -281,9 +281,23 @@ fn clean_specs(
         clean_ctx.progress.on_cleaning_package(&pkg.name())?;
 
         // Remove intermediate artifacts
-        for (_compile_kind, layout) in &layouts_with_host {
+        let shared_root = ws.shared_deps_dir();
+        for (compile_kind, layout) in &layouts_with_host {
             let dir = layout.build_dir().build_unit(&pkg.name());
             clean_ctx.rm_rf(&dir)?;
+            if pkg.package_id().source_id().is_path()
+                && let Some(root) = &shared_root
+            {
+                let mut shared_dir = root.clone();
+                if let CompileKind::Target(target) = compile_kind {
+                    shared_dir.push(target.short_name());
+                }
+                let shared_dir = shared_dir
+                    .join(&prof_dir_name)
+                    .join("build")
+                    .join(&pkg.name());
+                clean_ctx.rm_rf(&shared_dir)?;
+            }
         }
 
         // Remove the uplifted copy.

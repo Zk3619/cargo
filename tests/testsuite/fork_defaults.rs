@@ -131,6 +131,27 @@ fn clean_shared_removes_the_shared_deps_dir() {
 }
 
 #[cargo_test]
+fn clean_package_removes_shared_path_unit() {
+    let p = project()
+        .file("Cargo.toml", &basic_manifest("foo", "0.1.0"))
+        .file("src/main.rs", "fn main() {}")
+        .build();
+    fork_cargo(&p, "build").run();
+    let shared = paths::cargo_home().join("targets/shared-deps/debug/build/foo");
+    assert!(shared.is_dir(), "{}", shared.display());
+
+    fork_cargo(&p, "clean -p foo").run();
+    assert!(!shared.exists(), "{}", shared.display());
+    fork_cargo(&p, "build")
+        .with_stderr_data(str![[r#"
+[COMPILING] foo v0.1.0 ([ROOT]/foo)
+[FINISHED] `dev` profile [unoptimized + partial debuginfo] target(s) in [ELAPSED]s
+
+"#]])
+        .run();
+}
+
+#[cargo_test]
 fn doctor_reports_the_build_dirs() {
     let p = project().file("src/main.rs", "fn main() {}").build();
     fork_cargo(&p, "doctor")
@@ -565,6 +586,121 @@ fn worktrees_share_workspace_units() {
 [COMPILING] bar v0.5.0 ([ROOT]/wt/bar)
 [COMPILING] foo v0.1.0 ([ROOT]/wt)
 [FINISHED] `dev` profile [unoptimized + partial debuginfo] target(s) in [ELAPSED]s
+
+"#]])
+        .run();
+}
+
+#[cargo_test]
+fn projects_share_content_keyed_path_units() {
+    let make = |dir: &str, value: u32| {
+        project()
+            .at(dir)
+            .file(
+                "Cargo.toml",
+                r#"
+                [workspace]
+                resolver = "2"
+                members = ["lc1", "lc2", "app"]
+                "#,
+            )
+            .file("lc1/Cargo.toml", &basic_lib_manifest("lc1"))
+            .file("lc1/src/lib.rs", "pub fn one() -> u32 { 1 }")
+            .file(
+                "lc2/Cargo.toml",
+                "[package]\nname = \"lc2\"\nversion = \"0.1.0\"\nedition = \"2015\"\n\
+                 [dependencies]\nlc1 = { path = \"../lc1\" }\n",
+            )
+            .file("lc2/src/lib.rs", "pub fn two() -> u32 { lc1::one() + 1 }")
+            .file(
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2015\"\n\
+                 [dependencies]\nlc2 = { path = \"../lc2\" }\n",
+            )
+            .file(
+                "app/src/main.rs",
+                &format!("fn main() {{ println!(\"{{}}\", lc2::two()); }} // {value}"),
+            )
+            .build()
+    };
+    let p = make("project-a", 1);
+    let q = make("project-b", 1);
+
+    fork_cargo(&p, "run").with_stdout_data("2\n").run();
+
+    // The second project has its own build-dir, but reuses all three
+    // content-keyed path units from the machine-wide cache.
+    fork_cargo(&q, "run")
+        .with_stdout_data("2\n")
+        .with_stderr_data(str![[r#"
+[FINISHED] `dev` profile [unoptimized + partial debuginfo] target(s) in [ELAPSED]s
+[RUNNING] `target/debug/app[EXE]`
+
+"#]])
+        .run();
+    let shared = paths::cargo_home().join("targets/shared-deps/debug/build");
+    for name in ["lc1", "lc2", "app"] {
+        let units = fs::read_dir(shared.join(name))
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().path().is_dir())
+            .count();
+        assert_eq!(units, 1, "shared units for {name}");
+    }
+}
+
+#[cargo_test]
+fn projects_with_same_path_but_different_content_do_not_collide() {
+    let make = |dir: &str, value: u32| {
+        project()
+            .at(dir)
+            .file("Cargo.toml", &basic_manifest("foo", "0.1.0"))
+            .file(
+                "src/main.rs",
+                &format!("fn main() {{ println!(\"{value}\"); }}"),
+            )
+            .build()
+    };
+    let p = make("same-a", 1);
+    let q = make("same-b", 2);
+    fork_cargo(&p, "run").with_stdout_data("1\n").run();
+    fork_cargo(&q, "run")
+        .with_stdout_data("2\n")
+        .with_stderr_data(str![[r#"
+[COMPILING] foo v0.1.0 ([ROOT]/same-b)
+[FINISHED] `dev` profile [unoptimized + partial debuginfo] target(s) in [ELAPSED]s
+[RUNNING] `target/debug/foo[EXE]`
+
+"#]])
+        .run();
+    fork_cargo(&p, "run")
+        .with_stdout_data("1\n")
+        .with_stderr_data(NOTHING_TO_COMPILE)
+        .run();
+}
+
+#[cargo_test]
+fn projects_reading_files_outside_their_package_do_not_share_units() {
+    let make = |dir: &str, value: &str| {
+        project()
+            .at(dir)
+            .file("Cargo.toml", &basic_manifest("foo", "0.1.0"))
+            .file(
+                "src/main.rs",
+                "const DATA: &str = include_str!(\"../data.txt\");\n\
+                 fn main() { print!(\"{DATA}\"); }\n",
+            )
+            .file("data.txt", value)
+            .build()
+    };
+    let p = make("reader-a", "one\n");
+    let q = make("reader-b", "two\n");
+    fork_cargo(&p, "run").with_stdout_data("one\n").run();
+    fork_cargo(&q, "run")
+        .with_stdout_data("two\n")
+        .with_stderr_data(str![[r#"
+[COMPILING] foo v0.1.0 ([ROOT]/reader-b)
+[FINISHED] `dev` profile [unoptimized + partial debuginfo] target(s) in [ELAPSED]s
+[RUNNING] `target/debug/foo[EXE]`
 
 "#]])
         .run();
@@ -1752,12 +1888,13 @@ fn claims_of_other_build_script_runs_do_not_rebuild() {
         write_both(&p, &wt, "data.txt", data);
         fork_cargo(&p, "build").run();
     }
-    let runs = fs::read_dir(shared_build_dir().join("debug/build/bar"))
+    let shared_deps = paths::cargo_home().join("targets/shared-deps");
+    let runs = fs::read_dir(shared_deps.join("debug/build/bar"))
         .unwrap()
         .filter(|entry| entry.as_ref().unwrap().path().join("run").exists())
         .count();
     assert_eq!(runs, 1, "the first run was not collected");
-    let claims = fs::read_dir(shared_build_dir().join(".cargo-variants"))
+    let claims = fs::read_dir(shared_deps.join(".cargo-variants"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "lock"))

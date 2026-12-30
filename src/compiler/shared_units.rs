@@ -468,7 +468,11 @@ impl SharedUnits {
         };
         let checkout = checkout_key(root);
         let roots = Arc::from([checkout_root(bcx.ws.root()), checkout_root(root)]);
-        let variants_dir = bcx.ws.build_dir().into_path_unlocked().join(VARIANTS_DIR);
+        let variants_dir = bcx
+            .ws
+            .shared_deps_dir()
+            .unwrap_or_else(|| bcx.ws.build_dir().into_path_unlocked())
+            .join(VARIANTS_DIR);
 
         // The hash of each file of each eligible package.
         // Hashes of files whose size and mtime did not change since a
@@ -1050,6 +1054,20 @@ impl Record {
         };
         for file in info.files.keys() {
             if !self.files.contains(file) {
+                // Generated build-script outputs live below the shared build
+                // root and are covered by the script's own variant. Anything
+                // else outside the files hashed for this target (for example
+                // an `include!` of a sibling workspace file) can differ
+                // between projects, so bind this unit to the checkout that
+                // built it.
+                if !file.starts_with(build_root) {
+                    debug!(
+                        "{} reads {}, bound to this checkout",
+                        dep_info.display(),
+                        file.display()
+                    );
+                    return Ok(Some(BOUND));
+                }
                 continue;
             }
             match paths::mtime(file) {

@@ -286,8 +286,14 @@ fn run_inner(build_runner: &BuildRunner<'_, '_>, build_start: SystemTime) -> Car
     record_variants(build_runner)?;
     // The size of the live units only changes when a unit was rebuilt (or
     // removed above). A no-op build reuses the size the last build recorded.
+    // Shared-deps holds content-keyed path units too now, so count the live
+    // shared units for the project that uses them as part of its build.
+    let shared_deps = build_runner.bcx.ws.shared_deps_dir();
     let live_bytes = if build_runner.rebuilt {
         live_bytes(&live, &root)
+            + shared_deps
+                .as_deref()
+                .map_or(0, |shared| live_bytes(&live, shared))
     } else {
         last_build_size(&root, settings.max_unused)
     };
@@ -336,8 +342,8 @@ fn run_inner(build_runner: &BuildRunner<'_, '_>, build_start: SystemTime) -> Car
         )?;
         let root_skipped = removed.skipped_in_use;
         removed.skipped_in_use |= skipped_before;
+        collect_variants(&dir, settings.shared_max_unused)?;
         if dir == root {
-            collect_variants(&root, settings.shared_max_unused)?;
             let target_dir = ws.target_dir().into_path_unlocked();
             collect_orphan_outputs(&target_dir, settings.max_unused, &mut removed)?;
             if !root.starts_with(&target_dir) {

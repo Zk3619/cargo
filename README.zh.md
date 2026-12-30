@@ -127,7 +127,8 @@ sh scripts/install.sh --no-guard                                   # 不装守�
   改一个测试或二进制只重建那个 target。build script 也按 `rerun-if-changed` /
   `rerun-if-env-changed` 的内容共享。build script 什么都没打印、提到了 checkout 路径、监视了不存在
   的文件或 git 元数据，以及自己读自身路径（`env!("CARGO_MANIFEST_DIR")`）的 crate，仍然按
-  worktree 各编各的。worktree 之间还共享 rustc 的增量缓存，所以新 worktree 的第一次编辑也是增量
+  worktree 各编各的。按内容分键的 unit 放在 `~/.cargo/targets/shared-deps/`，所以另一个项目
+  目录里相同内容的 workspace crate 也能直接复用。worktree 之间还共享 rustc 的增量缓存，所以新 worktree 的第一次编辑也是增量
   的。为了让这一点成立，rustc 把编译目录记作 `.`（`-Zremap-cwd-prefix=.`；stable 上通过
   `RUSTC_BOOTSTRAP=1`，并且禁止任何 `#![feature]`），所以调试器请从 workspace 根目录启动。
 - **自己清理自己。** 每次构建后最多每小时一次：某项目的 unit **12 小时**没用就删；再按 LRU 删到
@@ -315,11 +316,11 @@ release 构建）上合成的 520 个 path crate workspace，同一 commit 的 3
 
 | | 官方 | 本 fork |
 |---|---:|---:|
-| 第二个项目 | 146.34 s | 142.21 s |
-| 磁盘 | 317 MiB | 262 MiB |
+| 第二个项目 | 137.02 s | 3.17 s |
+| 磁盘 | 507 MiB | 213 MiB |
 
-这个规模下第二个项目自身的 crate 占大头，两边的编译器都要编 520 个 `lc*` crate；本 fork 仍把
-依赖放进共享缓存，磁盘略小。
+本 fork 直接从 `shared-deps` 复用全部 520 个按内容分键的 `lc*` crate，不再重新编译：快约 43 倍，
+磁盘也省约 2.4 倍。
 
 ### 参考数据（上游 fork，8 核 Apple Silicon Mac，Rust 1.99）
 

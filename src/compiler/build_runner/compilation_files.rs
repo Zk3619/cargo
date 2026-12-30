@@ -170,6 +170,11 @@ pub struct CompilationFiles<'a, 'gctx> {
     /// `shared_units`): they, or a dependency, get a new directory on every
     /// edit.
     content_keyed: HashSet<Unit>,
+    /// Path units whose files have a content hash and which can therefore
+    /// live in the machine-wide shared build-dir. `content_keyed` also holds
+    /// rustdoc units for the incremental and remap behavior above, but those
+    /// units have no content hash and stay in the project build-dir.
+    shared_path_units: HashSet<Unit>,
     /// The shared object storage
     shared_storage: Option<Arc<SharedStorage>>,
 }
@@ -225,6 +230,18 @@ impl<'a, 'gctx: 'a> CompilationFiles<'a, 'gctx> {
                 .collect(),
             None => HashSet::default(),
         };
+        let shared_path_units = match &build_runner.shared_units {
+            Some(shared) => metas
+                .keys()
+                .filter(|u| {
+                    !u.is_std
+                        && u.pkg.package_id().source_id().is_path()
+                        && shared.content(u).is_some()
+                })
+                .cloned()
+                .collect(),
+            None => HashSet::default(),
+        };
         let shared_storage = build_runner
             .bcx
             .gctx
@@ -246,6 +263,7 @@ impl<'a, 'gctx: 'a> CompilationFiles<'a, 'gctx> {
             metas,
             outputs,
             content_keyed,
+            shared_path_units,
             shared_storage,
         })
     }
@@ -258,13 +276,17 @@ impl<'a, 'gctx: 'a> CompilationFiles<'a, 'gctx> {
         }
     }
 
-    /// The build-dir holding the files of `unit` built for `kind`: the shared
-    /// one for registry and git packages, when there is one.
+    /// The build-dir holding the files of `unit` built for `kind`: the
+    /// machine-wide shared one for registry/git packages and for path units
+    /// keyed by content, when there is one.
     fn unit_build_dir(&self, kind: CompileKind, unit: &Unit) -> &BuildDirLayout {
         let layout = self.layout(kind);
-        match layout.shared_build_dir() {
-            Some(shared) if !unit.pkg.package_id().source_id().is_path() => shared,
-            _ => layout.build_dir(),
+        if self.is_shared_unit(unit) {
+            layout
+                .shared_build_dir()
+                .expect("a shared unit has a shared build-dir")
+        } else {
+            layout.build_dir()
         }
     }
 
@@ -272,7 +294,8 @@ impl<'a, 'gctx: 'a> CompilationFiles<'a, 'gctx> {
     /// other Cargos may build it too.
     pub fn is_shared_unit(&self, unit: &Unit) -> bool {
         self.layout(unit.kind).shared_build_dir().is_some()
-            && !unit.pkg.package_id().source_id().is_path()
+            && (!unit.pkg.package_id().source_id().is_path()
+                || self.shared_path_units.contains(unit))
     }
 
     /// Whether `unit` is keyed by content (see `shared_units`): its directory
@@ -1045,7 +1068,7 @@ fn compute_metadata(
 
     // The build-dir shared between workspaces holds this unit.
     let shared_build_dir = if unit.pkg.package_id().source_id().is_path() {
-        None
+        content_hash.and(layouts(unit.kind).shared_build_dir())
     } else {
         layouts(unit.kind).shared_build_dir()
     };
@@ -1069,7 +1092,7 @@ fn compute_metadata(
     if let Some(shared_units) = &build_runner.shared_units
         && content_hash.is_some()
     {
-        let build_dir = layouts(unit.kind).build_dir();
+        let build_dir = shared_build_dir.unwrap_or_else(|| layouts(unit.kind).build_dir());
         unit_id = shared_units.variant_id(unit, unit_id, &|id| {
             // The fingerprint is empty while the unit is not built.
             let loc = fingerprint_loc(unit, build_dir, id);

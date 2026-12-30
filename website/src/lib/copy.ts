@@ -42,8 +42,8 @@ export const largeParallel = {
 };
 /** 520-crate workspace: a second project with the same Cargo.lock. */
 export const largeReuse = {
-  stock: { seconds: 146.34, bytes: 331950509 },
-  fork: { seconds: 142.21, bytes: 275193049 },
+  stock: { seconds: 137.02, bytes: 531536320 },
+  fork: { seconds: 3.17, bytes: 222925316 },
 };
 export type Series = 'stock' | 'fork' | 'nightly';
 export const metricRows: { unit: string; rows: [Series, number][] }[] = [
@@ -122,7 +122,7 @@ export const copy = {
     largeParallelTitle: 'check / build / test on the same warm worktree',
     largeParallelNote: 'Sequential then all three at once. The fork lets check run beside build/test (different build units), and its shared dependencies are already built.',
     largeReuseTitle: 'A second 520-crate project',
-    largeReuseNote: 'Another directory, same Cargo.lock, empty build directory.',
+    largeReuseNote: 'Another directory, same Cargo.lock, empty build directory. The fork reuses all 520 content-keyed path crates from shared-deps instead of rebuilding them.',
     metrics: [
       { title: 'One worktree, first build', note: 'Empty build directory. Most of the difference is debug info that dependencies no longer carry.' },
       { title: 'Rebuild after editing a core crate', note: 'Edit bench_4, midway in the chain, in the second of three worktrees. About as fast as Cargo.' },
@@ -147,7 +147,7 @@ export const copy = {
       '<strong>One build directory per project.</strong> Intermediate files go to <code>~/.cargo/targets/&lt;name&gt;-&lt;hash&gt;/</code>, where the hash comes from the repository\'s <code>.git</code> directory. Every worktree lands there wherever it is created, reuses compiled dependencies, and only builds its own crates. Binaries still appear in <code>./target</code>.',
       '<strong>Fixed directories.</strong> <code>./target</code> and <code>~/.cargo/targets</code> cannot be moved: <code>--target-dir</code>, <code>CARGO_TARGET_DIR</code>, <code>build.target-dir</code> and <code>build.build-dir</code> are ignored with a warning, so no flag, env var or tool can scatter build output elsewhere.',
       '<strong>Dependencies shared by every project.</strong> Registry and git dependencies build once in <code>~/.cargo/targets/shared-deps/</code> and are reused by any project that needs the same version, features and profile, like Go\'s build cache. <code>cargo check</code>, clippy, rust-analyzer and <code>cargo doc</code> use the same builds, so a check after a build only looks at your own crates.',
-      '<strong>Your own crates shared by worktrees too.</strong> A workspace crate is keyed by the content of its files instead of the checkout it is in, so a new worktree of the same commit reuses every crate another worktree built, and switching back to a branch reuses what it built before. Editing a test or a binary rebuilds only that target. Crates with a build script, and crates that read their own path (<code>env!("CARGO_MANIFEST_DIR")</code>), still build per worktree. Worktrees also share rustc\'s incremental caches, so the first edit in a new worktree is incremental too. For this rustc records <code>.</code> as the compile directory (<code>-Zremap-cwd-prefix=.</code>; on stable through <code>RUSTC_BOOTSTRAP=1</code> with no <code>#![feature]</code> allowed), so start a debugger from the workspace root.',
+      '<strong>Your own crates shared by worktrees and projects.</strong> A workspace crate is keyed by the content of its files instead of the checkout it is in, and the unit lives in <code>~/.cargo/targets/shared-deps/</code>, so a new worktree of the same commit or another project directory with the same crates reuses every crate built before; switching back to a branch reuses what it built too. Editing a test or a binary rebuilds only that target. Crates with a build script, and crates that read their own path (<code>env!("CARGO_MANIFEST_DIR")</code>), still build per checkout. Worktrees also share rustc\'s incremental caches, so the first edit in a new worktree is incremental too. For this rustc records <code>.</code> as the compile directory (<code>-Zremap-cwd-prefix=.</code>; on stable through <code>RUSTC_BOOTSTRAP=1</code> with no <code>#![feature]</code> allowed), so start a debugger from the workspace root.',
       '<strong>A size limit.</strong> Each project keeps to twice its largest build of the last day, and its units unused for a day are removed. Shared dependencies are kept for 7 days and keep to 50 GiB. A project not built for a day loses its incremental caches, one not built for 7 days is removed whole, and all projects together keep to 50 GiB, sparing those built in the last 6 hours unless the disk is nearly full. The units an edit replaces are removed right away, unless another worktree uses them. Older builds of a shared dependency that was rebuilt for new dependencies go after a day, and so do stale test directories in <code>CARGO_TARGET_TMPDIR</code> and binaries in <code>./target</code> whose build unit is gone; what the stock Cargo left in <code>./target</code> goes after an hour. Nothing a running build has locked is removed.',
       '<strong>No duplicate object files on macOS.</strong> Debuggers and backtraces read the objects inside each rlib, so the loose copies beside it are removed.',
       '<strong>Worktrees build at the same time.</strong> Fine-grained locking is on, so parallel agents do not queue on one lock. When two builds need the same dependency at once, one compiles it and the other reuses the result.',
@@ -237,7 +237,7 @@ export const copy = {
     largeParallelTitle: '同一热态 worktree 上的 check / build / test',
     largeParallelNote: '先串行，再同时启动三者。本 fork 允许 check 与 build/test 并行（编译单元不重叠），共享依赖也已编译好。',
     largeReuseTitle: '第二个 520-crate 项目',
-    largeReuseNote: '另一个目录、相同 Cargo.lock、空构建目录。',
+    largeReuseNote: '另一个目录、相同 Cargo.lock、空构建目录。本 fork 直接从 shared-deps 复用全部 520 个按内容分键的 path crate，不再重新编译。',
     metrics: [
       { title: '一个 worktree，首次构建', note: '构建目录为空。差距主要来自依赖不再带调试信息。' },
       { title: '编辑核心 crate 后重新构建', note: '在三个 worktree 的第二个里编辑链条中间的 bench_4。速度和 Cargo 差不多。' },
@@ -262,7 +262,7 @@ export const copy = {
       '<strong>每个项目一个构建目录。</strong>中间文件放在 <code>~/.cargo/targets/&lt;name&gt;-&lt;hash&gt;/</code>，hash 来自仓库的 <code>.git</code> 目录。无论 worktree 建在哪里，都落在这个目录，复用已编译的依赖，只构建自己的 crate。二进制仍然出现在 <code>./target</code>。',
       '<strong>目录固定。</strong><code>./target</code> 和 <code>~/.cargo/targets</code> 不能移动：<code>--target-dir</code>、<code>CARGO_TARGET_DIR</code>、<code>build.target-dir</code> 和 <code>build.build-dir</code> 会被忽略并给出警告，所以任何参数、环境变量或工具都无法把构建产物散落到别处。',
       '<strong>所有项目共享依赖。</strong>registry 和 git 依赖在 <code>~/.cargo/targets/shared-deps/</code> 只构建一次，任何需要相同版本、feature 和 profile 的项目都能复用，类似 Go 的构建缓存。<code>cargo check</code>、clippy、rust-analyzer 和 <code>cargo doc</code> 使用同一批构建，所以构建之后的 check 只看你自己的 crate。',
-      '<strong>worktree 之间也共享你自己的 crate。</strong>workspace crate 以文件内容而不是所在目录作为 key，所以同一 commit 的新 worktree 能复用其他 worktree 构建好的所有 crate，切回某个分支也能复用之前的构建。编辑测试或二进制时只重新构建那个 target。带 build script 的 crate，以及读取自身路径（<code>env!("CARGO_MANIFEST_DIR")</code>）的 crate，仍然按 worktree 构建。worktree 之间还共享 rustc 的增量缓存，所以新 worktree 的首次编辑也是增量的。为此 rustc 把 <code>.</code> 记录为编译目录（<code>-Zremap-cwd-prefix=.</code>；stable 上通过 <code>RUSTC_BOOTSTRAP=1</code>，且不允许 <code>#![feature]</code>），所以调试器要从 workspace 根目录启动。',
+      '<strong>worktree 和项目之间也共享你自己的 crate。</strong>workspace crate 以文件内容而不是所在目录作为 key，unit 放在 <code>~/.cargo/targets/shared-deps/</code>，所以同一 commit 的新 worktree 或其他项目目录里的相同 crate 都能复用之前构建好的所有 crate，切回某个分支也能复用之前的构建。编辑测试或二进制时只重新构建那个 target。带 build script 的 crate，以及读取自身路径（<code>env!("CARGO_MANIFEST_DIR")</code>）的 crate，仍然按 checkout 构建。worktree 之间还共享 rustc 的增量缓存，所以新 worktree 的首次编辑也是增量的。为此 rustc 把 <code>.</code> 记录为编译目录（<code>-Zremap-cwd-prefix=.</code>；stable 上通过 <code>RUSTC_BOOTSTRAP=1</code>，且不允许 <code>#![feature]</code>），所以调试器要从 workspace 根目录启动。',
       '<strong>大小限制。</strong>每个项目保持在最近一天最大构建的两倍以内，一天未使用的构建单元会被删除。共享依赖保留 7 天，上限 50 GiB。一天没有构建的项目会删掉 incremental 缓存，7 天没有构建的项目会被整个删除，所有项目合计上限 50 GiB，6 小时内构建过的项目不受影响，除非磁盘快满了。编辑替换掉的构建单元会立即删除，除非其他 worktree 还在用。因新依赖而重新构建的共享依赖，其旧版本一天后删除；<code>CARGO_TARGET_TMPDIR</code> 中过期的测试目录，以及 <code>./target</code> 中构建单元已不存在的二进制，也是一天后删除；官方 Cargo 留在 <code>./target</code> 里的产物一小时后删除。正在运行的构建锁定的内容不会被删除。',
       '<strong>macOS 上没有重复的目标文件。</strong>调试器和 backtrace 读取 rlib 内部的目标文件，所以旁边的散落副本会被删除。',
       '<strong>worktree 可以同时构建。</strong>开启了细粒度锁，并行的 Agent 不会排队等同一把锁。两个构建同时需要同一个依赖时，一个编译，另一个复用结果。',

@@ -548,10 +548,10 @@ impl<'gctx> Workspace<'gctx> {
         }
     }
 
-    /// Where build units of registry and git packages go when the default
-    /// build-dir is in use, so every project on the machine shares them.
-    /// Their metadata hash never depends on the workspace, so projects with
-    /// the same dependency, features and profile reuse one build.
+    /// Where build units of registry and git packages, and content-keyed path
+    /// units, go when the default build-dir is in use, so every project on
+    /// the machine shares them. Projects with the same dependency/package
+    /// content, features and profile reuse one build.
     ///
     /// `CARGO_SHARED_DEPS=0` keeps them in the project's build-dir, and
     /// `build.gc.home` (`CARGO_SHARED_HOME`) moves them off `CARGO_HOME`

@@ -133,6 +133,8 @@ curl -fsSL https://zk3619.github.io/cargo/install.sh | sh -s -- --uninstall
   switching back to a branch reuses what it built before. Editing a test or a
   binary rebuilds only that target. A build script's run is shared too, by the
   content of what its `rerun-if-changed` and `rerun-if-env-changed` name.
+  The same content-keyed units live in `~/.cargo/targets/shared-deps/`, so
+  another project directory with the same workspace crates reuses them too.
   Worktrees also share rustc's incremental caches, so the first edit in a new
   worktree is incremental too. For this rustc records `.` as the compile
   directory (`-Zremap-cwd-prefix=.`; on stable through `RUSTC_BOOTSTRAP=1`
@@ -381,12 +383,11 @@ built from an empty build directory:
 
 | | Stock | Fork |
 |---|---:|---:|
-| Second project | 146.34 s | 142.21 s |
-| Disk | 317 MiB | 262 MiB |
+| Second project | 137.02 s | 3.17 s |
+| Disk | 507 MiB | 213 MiB |
 
-At this size the second project's own crates dominate, and both compilers
-build the 520 `lc*` crates; the fork still lands its dependencies in the
-shared cache and uses a little less disk.
+The fork reuses all 520 content-keyed `lc*` crates from `shared-deps` instead
+of compiling them again: about 43× faster, and about 2.4× less disk.
 
 ### Reference numbers (from the upstream fork, 8-core Apple Silicon Mac, Rust 1.99)
 
