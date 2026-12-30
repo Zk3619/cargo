@@ -8,8 +8,10 @@
 # from a red main branch. Squash the fork's own commits out of the PR's
 # history only if you mean to stop applying them.
 #
-# Conflicts are left in place (the branch is pushed only on a clean merge), so
-# the PR body says what to do: fetch the branch, resolve by hand, push.
+# A conflicted merge is aborted and the run fails with the conflicting files
+# listed, so nothing half-merged is pushed and no PR is opened for a branch
+# that does not exist. Resolve the merge locally against the named upstream
+# ref, then push the result to the branch (or open the PR by hand).
 
 name: Upstream sync
 
@@ -75,7 +77,9 @@ jobs:
             git merge --no-edit -m "merge huacnlee/cargo" huacnlee/main || failed="huacnlee/main"
           fi
           if [ -n "$failed" ]; then
+            files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
             echo "conflict=$failed" >> "$GITHUB_OUTPUT"
+            echo "conflict_files=$files" >> "$GITHUB_OUTPUT"
             echo "branch=$branch" >> "$GITHUB_OUTPUT"
             git merge --abort || true
             exit 0
@@ -83,18 +87,38 @@ jobs:
           git push origin "$branch"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
+      - name: Report merge conflict
+        if: steps.merge.outputs.conflict
+        env:
+          CONFLICT: ${{ steps.merge.outputs.conflict }}
+          CONFLICT_FILES: ${{ steps.merge.outputs.conflict_files }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Upstream merge conflict
+
+          \`$CONFLICT\` conflicts with \`main\` in:
+
+          \`\`\`
+          $CONFLICT_FILES
+          \`\`\`
+
+          Nothing was pushed. Merge \`$CONFLICT\` locally, resolve the conflicts,
+          and push the result to \`$BRANCH\` (or open the PR by hand).
+          EOF
+          echo "::error title=Upstream merge conflict::\`$CONFLICT\` conflicts with main in: $CONFLICT_FILES"
+          exit 1
+
       - name: Open pull request
-        if: steps.merge.outputs.branch
+        if: steps.merge.outputs.branch && !steps.merge.outputs.conflict
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           branch="${{ steps.merge.outputs.branch }}"
-          conflict="${{ steps.merge.outputs.conflict }}"
-          if [ -n "$conflict" ]; then
-            body="Conflicts with \`$conflict\`: fetch \`$branch\` locally, run \`git merge\`, resolve, commit and push it to the same branch, then re-run this workflow to open the PR on a clean merge."
+          body="Clean merge. Review the diff for fork-specific expectations (tests in \`tests/testsuite/fork_defaults.rs\`) and merge."
+          if gh pr view "$branch" >/dev/null 2>&1; then
+            gh pr edit "$branch" --body "$body"
           else
-            body="Clean merge. Review the diff for fork-specific expectations (tests in \`tests/testsuite/fork_defaults.rs\`) and merge."
+            gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
+              --title "chore: sync with upstream ($(date -u +%Y-%m-%d))" --body "$body"
           fi
-          gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
-            --title "chore: sync with upstream ($(date -u +%Y-%m-%d))" --body "$body" \
-          || gh pr edit "$branch" --body "$body"
