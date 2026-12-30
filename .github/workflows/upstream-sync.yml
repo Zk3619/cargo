@@ -8,10 +8,11 @@
 # from a red main branch. Squash the fork's own commits out of the PR's
 # history only if you mean to stop applying them.
 #
-# A conflicted merge is aborted and the run fails with the conflicting files
-# listed, so nothing half-merged is pushed and no PR is opened for a branch
-# that does not exist. Resolve the merge locally against the named upstream
-# ref, then push the result to the branch (or open the PR by hand).
+# A conflicted merge is aborted and reported in a tracking issue (or the
+# existing issue is updated), so nothing half-merged is pushed and no PR is
+# opened for a branch that does not exist. Resolve the merge locally against
+# the named upstream ref, then push the result to the branch (or open the PR
+# by hand).
 
 name: Upstream sync
 
@@ -28,6 +29,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
   pull-requests: write
 
 jobs:
@@ -90,9 +92,11 @@ jobs:
       - name: Report merge conflict
         if: steps.merge.outputs.conflict
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CONFLICT: ${{ steps.merge.outputs.conflict }}
           CONFLICT_FILES: ${{ steps.merge.outputs.conflict_files }}
           BRANCH: ${{ steps.merge.outputs.branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Upstream merge conflict
@@ -106,6 +110,26 @@ jobs:
           Nothing was pushed. Merge \`$CONFLICT\` locally, resolve the conflicts,
           and push the result to \`$BRANCH\` (or open the PR by hand).
           EOF
+          body=$(cat <<EOF
+          \`$CONFLICT\` conflicts with \`main\` in:
+
+          \`\`\`
+          $CONFLICT_FILES
+          \`\`\`
+
+          Nothing was pushed. Resolve the merge locally, then push the result to
+          \`$BRANCH\` (or open the PR by hand).
+
+          Workflow run: $RUN_URL
+          EOF
+          )
+          issue=$(gh issue list --state open --search "Upstream sync conflict in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+            gh issue comment "$issue" --body "Conflict re-detected on $(date -u +%Y-%m-%d): \`$CONFLICT\` (\`$CONFLICT_FILES\`)."
+          else
+            gh issue create --title "Upstream sync conflict ($(date -u +%Y-%m-%d))" --body "$body"
+          fi
           echo "::error title=Upstream merge conflict::\`$CONFLICT\` conflicts with main in: $CONFLICT_FILES"
           exit 1
 
