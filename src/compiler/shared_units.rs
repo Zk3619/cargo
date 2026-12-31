@@ -79,10 +79,18 @@ const BOUND: &str = "bound";
 /// Second line of [`MARKER`] for a unit whose package files changed while it
 /// was built: it may not match its hash.
 const UNVERIFIED: &str = "unverified";
+/// Prefix of the second line of [`MARKER`] naming the content hash a unit was
+/// built from. Units whose package content is unchanged are shared between
+/// checkouts without an mtime check; the checkout that built a unit may reuse
+/// its directory after an edit and let the mtime check rebuild it in place.
+const CONTENT: &str = "content:";
 /// Directory of the build-dir with the [`Variant`] each unit that has one was
 /// built as, by `unit_id`. Not in the unit's directory, so that a unit's
 /// other variants keep their ids when it is collected.
 pub const VARIANTS_DIR: &str = ".cargo-variants";
+/// Directory inside [`VARIANTS_DIR`] holding the locks that keep two Cargos
+/// from claiming the plain directory for different package content.
+const CONTENT_DIR: &str = ".content";
 
 /// What a unit was built from besides the files it is keyed by.
 #[derive(Serialize, Deserialize)]
@@ -90,6 +98,11 @@ struct Variant {
     checkout: String,
     /// `None` if only `checkout` may use the unit.
     inputs: Option<Inputs>,
+    /// Content hash of a non-script unit. Units of the same content are
+    /// shared between checkouts; this checkout's own directory is reused
+    /// after an edit.
+    #[serde(default)]
+    content: Option<u64>,
 }
 
 /// What a build script's `rerun-if-*` name, and the hash of its content.
@@ -564,6 +577,43 @@ impl SharedUnits {
         // An overridden script does not run.
         let is_run = unit.mode.is_run_custom_build()
             && !(unit.pkg.manifest().links()).is_some_and(|l| unit.links_overrides.contains_key(l));
+        let content_hash = self.content(unit).map(|content| content.hash);
+        // A content-keyed library unit reuses the plain `id` for its own
+        // checkout (so edits rebuild in place and keep rustc's incremental
+        // cache), shares it with checkouts that built the same content, and
+        // gets a content-keyed directory when another checkout holds it for
+        // different content.
+        if !is_run && let Some(content_hash) = content_hash {
+            // A unit bound to its checkout (it read `CARGO_MANIFEST_DIR` or a
+            // file outside the package) may not be used by another checkout.
+            if let Some(variant) = Variant::read(&self.variant_path(id))
+                && variant.inputs.is_none()
+                && variant.content.is_none()
+            {
+                return if variant.checkout == self.checkout {
+                    id
+                } else {
+                    mix(id, &self.checkout)
+                };
+            }
+            let path = self.variant_path(id);
+            match Variant::read(&path) {
+                Some(variant)
+                    if variant.checkout == self.checkout
+                        || variant.content == Some(content_hash) =>
+                {
+                    return id;
+                }
+                Some(_) => return mix(id, content_hash),
+                None => {
+                    let lock = self.variants_dir.join(CONTENT_DIR).join(id.to_string());
+                    if self.claim(&lock) {
+                        return id;
+                    }
+                    return mix(id, content_hash);
+                }
+            }
+        }
         loop {
             let path = self.variant_path(id);
             let own = mix(id, &self.checkout);
@@ -574,6 +624,9 @@ impl SharedUnits {
             if is_run
                 && ran(own)
                 && !(variant.as_ref()).is_some_and(|v| v.checkout == self.checkout && ran(id))
+                && !variant
+                    .as_ref()
+                    .is_some_and(|v| self.is_ours(v, self.inputs_hash(unit, v)))
             {
                 let path = self.variant_path(own);
                 if Variant::read(&path)
@@ -643,7 +696,7 @@ impl SharedUnits {
         if claims.contains_key(&path) {
             return true;
         }
-        let _ = paths::create_dir_all(&self.variants_dir);
+        let _ = paths::create_dir_all(path.parent().unwrap_or(&self.variants_dir));
         loop {
             // Without the file, or locks, every Cargo uses the run.
             let Ok(file) = fs::OpenOptions::new()
@@ -687,11 +740,29 @@ impl SharedUnits {
         let mut lines = text.lines();
         let builder = lines.next().unwrap_or("");
         let ours = builder == self.checkout;
-        Some(match lines.next() {
+        let state = lines.next();
+        Some(match state {
             _ if builder.is_empty() => Reuse::Rebuild(marker),
             Some(UNVERIFIED) if ours => Reuse::Mtime,
             Some(BOUND) if !ours => Reuse::Rebuild(marker),
             Some(UNVERIFIED) => Reuse::Rebuild(marker),
+            Some(state) if state.starts_with(CONTENT) => {
+                // The hash is hex of the unit's content key. It matches when
+                // the package files are the ones this unit was built from:
+                // any checkout may reuse the unit without an mtime check.
+                // After an edit in this checkout the directory is kept and
+                // the mtime check decides whether it must be rebuilt in
+                // place; another checkout's unit is not overwritten.
+                let same =
+                    state.strip_prefix(CONTENT) == Some(crate::util::to_hex(content.hash).as_str());
+                if same {
+                    Reuse::Content(Arc::clone(&content.files))
+                } else if ours {
+                    Reuse::Mtime
+                } else {
+                    Reuse::Rebuild(marker)
+                }
+            }
             _ => Reuse::Content(Arc::clone(&content.files)),
         })
     }
@@ -712,6 +783,7 @@ impl SharedUnits {
         match lines.next() {
             None => true,
             Some(BOUND) => builder == checkout,
+            Some(state) if state.starts_with(CONTENT) => true,
             Some(UNVERIFIED) | Some(_) => false,
         }
     }
@@ -738,6 +810,7 @@ impl SharedUnits {
             Some(Variant {
                 inputs: None,
                 checkout,
+                ..
             }) if checkout == self.checkout => Reuse::Mtime,
             _ => Reuse::Rebuild(path),
         })
@@ -752,6 +825,7 @@ impl SharedUnits {
             checkout: self.checkout.clone(),
             files: Arc::clone(&content.files),
             hashed_at: content.hashed_at,
+            content_hash: content.hash,
         })
     }
 
@@ -1008,6 +1082,7 @@ pub struct Record {
     checkout: String,
     files: Arc<HashSet<PathBuf>>,
     hashed_at: FileTime,
+    content_hash: u64,
 }
 
 impl Record {
@@ -1026,15 +1101,26 @@ impl Record {
         if let Some(state) = state {
             text.push('\n');
             text.push_str(state);
+        } else {
+            text.push('\n');
+            text.push_str(CONTENT);
+            text.push_str(&crate::util::to_hex(self.content_hash));
         }
         match state {
-            Some(BOUND) => Variant {
+            Some(BOUND) | Some(UNVERIFIED) => Variant {
                 checkout: self.checkout.clone(),
                 inputs: None,
+                content: None,
             }
             .write(&self.variant)?,
-            _ if self.variant.exists() => paths::remove_file(&self.variant)?,
-            _ => {}
+            _ => {
+                Variant {
+                    checkout: self.checkout.clone(),
+                    inputs: None,
+                    content: Some(self.content_hash),
+                }
+                .write(&self.variant)?;
+            }
         }
         paths::write(&self.marker, text)
     }
@@ -1186,6 +1272,7 @@ impl ScriptRecord {
         Variant {
             checkout: self.checkout.clone(),
             inputs,
+            content: None,
         }
         .write(&self.variant)
     }

@@ -433,6 +433,19 @@ fn collect_variants(root: &Path, max_unused: Duration) -> CargoResult<()> {
     };
     for entry in entries {
         let path = entry?.path();
+        if path.is_dir() {
+            // Claim locks for content-keyed units live in a subdirectory;
+            // the directory itself stays, its unused locks do not.
+            if let Ok(locks) = fs::read_dir(&path) {
+                for lock in locks {
+                    let lock = lock?.path();
+                    if age(mtime(&lock)) > max_unused {
+                        let _ = fs::remove_file(&lock);
+                    }
+                }
+            }
+            continue;
+        }
         if age(mtime(&path)) > max_unused {
             // Another Cargo may have removed it.
             let _ = fs::remove_file(&path);

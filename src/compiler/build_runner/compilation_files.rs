@@ -1041,9 +1041,6 @@ fn compute_metadata(
     if uses_unit_local_build_script_out_dir(unit) {
         "unit-local-build-script-out-dir".hash(&mut unit_id_hasher);
     }
-    if let Some(content_hash) = content_hash {
-        content_hash.hash(&mut unit_id_hasher);
-    }
     // Mix in the target-metadata of all the dependencies of this target.
     let mut dep_unit_id_hashes = deps_metadata.iter().map(|m| m.unit_id).collect::<Vec<_>>();
     dep_unit_id_hashes.sort();
